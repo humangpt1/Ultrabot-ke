@@ -2272,6 +2272,8 @@ export const store = {
           createdAt: schema.users.createdAt,
           botStatus: schema.botConnections.status,
           botPhone: schema.botConnections.phoneNumber,
+          botMethod: schema.botConnections.connectionMethod,
+          botLastError: schema.botConnections.lastError,
           lastActivityAt: schema.botConnections.lastActivityAt,
           subStatus: schema.subscriptions.status,
           subPlanId: schema.subscriptions.planId,
@@ -2303,12 +2305,56 @@ export const store = {
         .orderBy(desc(schema.botMessages.createdAt))
         .limit(40);
 
+      const failedRows = await db
+        .select({
+          id: schema.botFailedMessages.id,
+          userId: schema.botFailedMessages.userId,
+          remoteJid: schema.botFailedMessages.remoteJid,
+          status: schema.botFailedMessages.status,
+          attempts: schema.botFailedMessages.attempts,
+          errorMessage: schema.botFailedMessages.errorMessage,
+          createdAt: schema.botFailedMessages.createdAt,
+        })
+        .from(schema.botFailedMessages)
+        .orderBy(desc(schema.botFailedMessages.createdAt))
+        .limit(25);
+
       const totalTokens = usageRows.reduce((sum, u) => sum + u.totalTokens, 0);
       const userMap = new Map(customers.map((c) => [c.id, c.phone ? `+${c.phone}` : c.fullName]));
+      const deviceSummary = {
+        total: customers.length,
+        connected: customers.filter((c) => c.botStatus === 'connected').length,
+        disconnected: customers.filter((c) => !c.botStatus || c.botStatus === 'disconnected').length,
+        initializing: customers.filter(
+          (c) =>
+            c.botStatus === 'initializing' ||
+            c.botStatus === 'connecting' ||
+            c.botStatus === 'waiting_qr' ||
+            c.botStatus === 'waiting_pairing_code' ||
+            c.botStatus === 'reconnecting'
+        ).length,
+        error: customers.filter((c) => c.botStatus === 'error').length,
+      };
+
+      const confirmedPayRows = await db
+        .select({
+          totalKes: dSql<number>`coalesce(sum(${schema.payments.amountKes}), 0)::int`,
+          count: dSql<number>`count(*)::int`,
+        })
+        .from(schema.payments)
+        .where(eq(schema.payments.status, 'CONFIRMED'));
+
+      const paymentSummary = {
+        totalConfirmedKes: confirmedPayRows[0]?.totalKes ?? 0,
+        confirmedCount: confirmedPayRows[0]?.count ?? 0,
+        pendingCount: recentPayments.filter((p) => p.status === 'PENDING').length,
+        timeoutCount: recentPayments.filter((p) => p.status === 'TIMEOUT').length,
+      };
 
       return {
         customers: customers.map((c) => ({
           ...c,
+          botLastError: c.botLastError ? String(c.botLastError).slice(0, 180) : null,
           createdAt: c.createdAt.toISOString(),
           lastActivityAt: iso(c.lastActivityAt),
           trialEndsAt: iso(c.trialEndsAt),
@@ -2333,6 +2379,18 @@ export const store = {
           createdAt: p.createdAt.toISOString(),
         })),
         logs: logs.map((l) => ({ ...l, createdAt: l.createdAt.toISOString() })),
+        failedMessages: failedRows.map((f) => ({
+          id: f.id,
+          userId: f.userId,
+          remoteJid: f.remoteJid,
+          status: f.status,
+          retryCount: f.attempts,
+          lastError: f.errorMessage ? String(f.errorMessage).slice(0, 240) : null,
+          ownerLabel: userMap.get(f.userId) || 'User',
+          createdAt: f.createdAt.toISOString(),
+        })),
+        deviceSummary,
+        paymentSummary,
         recentMessages: recentMsgs.map((m) => ({
           ...m,
           ownerLabel: userMap.get(m.userId) || 'User',
@@ -2369,6 +2427,8 @@ export const store = {
           createdAt: u.createdAt,
           botStatus: bot?.status ?? null,
           botPhone: bot?.phoneNumber ?? null,
+          botMethod: bot?.connectionMethod ?? null,
+          botLastError: bot?.lastError ? String(bot.lastError).slice(0, 180) : null,
           lastActivityAt: bot?.lastActivityAt ?? null,
           subStatus: sub?.status ?? null,
           subPlanId: sub?.planId ?? null,
@@ -2378,6 +2438,20 @@ export const store = {
       });
 
     const userMap = new Map(customers.map((c) => [c.id, c.phone ? `+${c.phone}` : c.fullName]));
+    const deviceSummary = {
+      total: customers.length,
+      connected: customers.filter((c) => c.botStatus === 'connected').length,
+      disconnected: customers.filter((c) => !c.botStatus || c.botStatus === 'disconnected').length,
+      initializing: customers.filter(
+        (c) =>
+          c.botStatus === 'initializing' ||
+          c.botStatus === 'connecting' ||
+          c.botStatus === 'waiting_qr' ||
+          c.botStatus === 'waiting_pairing_code' ||
+          c.botStatus === 'reconnecting'
+      ).length,
+      error: customers.filter((c) => c.botStatus === 'error').length,
+    };
     return {
       customers,
       providers: db.aiProviders.map((p) => ({
@@ -2395,6 +2469,28 @@ export const store = {
       plans: [...db.subscriptionPlans].sort((a, b) => a.priceKes - b.priceKes),
       recentPayments: [...db.payments].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 40),
       logs: [...db.auditLogs].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 50),
+      failedMessages: [...db.botFailedMessages]
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, 25)
+        .map((f) => ({
+          id: f.id,
+          userId: f.userId,
+          remoteJid: f.remoteJid,
+          status: f.status,
+          retryCount: f.attempts,
+          lastError: f.errorMessage ? String(f.errorMessage).slice(0, 240) : null,
+          ownerLabel: userMap.get(f.userId) || 'User',
+          createdAt: f.createdAt,
+        })),
+      deviceSummary,
+      paymentSummary: {
+        totalConfirmedKes: db.payments
+          .filter((p) => p.status === 'CONFIRMED')
+          .reduce((sum, p) => sum + p.amountKes, 0),
+        confirmedCount: db.payments.filter((p) => p.status === 'CONFIRMED').length,
+        pendingCount: db.payments.filter((p) => p.status === 'PENDING').length,
+        timeoutCount: db.payments.filter((p) => p.status === 'TIMEOUT').length,
+      },
       recentMessages: [...db.botMessages]
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
         .slice(0, 40)
@@ -2575,10 +2671,7 @@ export const store = {
   },
 
   async getWorkerUrl(): Promise<string> {
-    const envWorker = cleanEnv('WHATSAPP_WORKER_URL');
-    if (envWorker) {
-      return envWorker.replace(/\/$/, '');
-    }
+    const envWorker = cleanEnv('WHATSAPP_WORKER_URL').replace(/\/$/, '');
     if (hasNeonUrl()) {
       await ensureNeonTablesAndSeed();
       const [row] = await getNeon()
@@ -2586,10 +2679,25 @@ export const store = {
         .from(schema.systemSettings)
         .where(eq(schema.systemSettings.key, 'worker_config'))
         .limit(1);
-      return row?.value?.url ? String(row.value.url) : '';
+      const val = row?.value as { url?: unknown; autoRegistered?: boolean } | undefined;
+      if (val && val.autoRegistered === false) {
+        return val.url ? String(val.url).trim().replace(/\/$/, '') : '';
+      }
+      if (val?.url) {
+        return String(val.url).trim().replace(/\/$/, '');
+      }
+      return envWorker;
     }
-    const cfg = readLocalDb().systemSettings.worker_config;
-    return cfg?.url ? String(cfg.url) : '';
+    const cfg = readLocalDb().systemSettings.worker_config as
+      | { url?: unknown; autoRegistered?: boolean }
+      | undefined;
+    if (cfg && cfg.autoRegistered === false) {
+      return cfg.url ? String(cfg.url).trim().replace(/\/$/, '') : '';
+    }
+    if (cfg?.url) {
+      return String(cfg.url).trim().replace(/\/$/, '');
+    }
+    return envWorker;
   },
 
   async saveWorkerUrl(url: string) {

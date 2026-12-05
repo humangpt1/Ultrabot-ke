@@ -46,6 +46,7 @@ import {
   runCreatorChatTurn,
   runSurveyResearchAndCalibration,
   runTrainingChatTurn,
+  summarizeConversationThread,
   TrainingProposedUpdate,
 } from './lib/botTools.js';
 import {
@@ -57,7 +58,9 @@ import {
 import { isGeminiConfigured, runHelperAiChat } from './lib/geminiHelper.js';
 import { callWorker, getWhatsAppEngineMode, isWorkerConfigured } from './lib/workerClient.js';
 
-const ADMIN_PHONE = normalizeLoginPhone(cleanEnv('ADMIN_PHONE') || '0746100508');
+const ADMIN_PHONE = normalizeLoginPhone(
+  cleanEnv('ADMIN_PHONE') || cleanEnv('WORKER_ADMIN_PIN') || '0746100508'
+);
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
 
 function rateLimit(keyPrefix: string, maxRequests: number, windowMs: number) {
@@ -384,6 +387,15 @@ export async function createApp() {
         lastActivityAt: conn.lastActivityAt,
         workerConfigured: engine.ready,
         engineMode: engine.mode,
+        workerHealth: {
+          connectedSessions: engine.connectedSessions ?? engine.activeSockets,
+          activeSockets: engine.activeSockets,
+          workerDatabase: engine.workerDatabase ?? null,
+          workerVersion: engine.workerVersion ?? null,
+          capabilities: engine.capabilities ?? {},
+          uptimeSec: engine.uptimeSec ?? null,
+          lastSweepAt: engine.lastSweepAt ?? null,
+        },
       });
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'Unable to load WhatsApp status' });
@@ -457,8 +469,10 @@ export async function createApp() {
           ok: true,
           status: latest.status,
           pairingCode: workerRes.pairingCode ?? latest.pairingCode ?? null,
+          pairingCodeExpiresAt: latest.pairingCodeExpiresAt ?? null,
           qr: qrRaw ?? null,
           qrDataUrl,
+          qrExpiresAt: latest.qrExpiresAt ?? null,
         });
       } catch (workerErr) {
         const errMsg = workerErr instanceof Error ? workerErr.message : 'Unable to start WhatsApp link';
@@ -592,6 +606,8 @@ export async function createApp() {
   const sendMessageSchema = z.object({
     to: z.string().trim().min(5).max(120),
     text: z.string().trim().min(1).max(3000),
+    quotedMessageId: z.string().trim().max(120).optional(),
+    mentions: z.array(z.string().trim().max(80)).max(25).optional(),
   });
 
   app.post('/api/messages/send', rateLimit('wa-send', 40, 60_000), async (req, res) => {
@@ -609,7 +625,10 @@ export async function createApp() {
         return;
       }
 
-      const conn = await store.getOrCreateBotConnection(user.id);
+      const [conn, engine] = await Promise.all([
+        store.getOrCreateBotConnection(user.id),
+        getWhatsAppEngineMode(),
+      ]);
       if (conn.status !== 'connected' && conn.status !== 'reconnecting') {
         res.status(409).json({ error: 'Connect your WhatsApp bot first before sending messages.' });
         return;
@@ -625,15 +644,23 @@ export async function createApp() {
       }
 
       const clientMsgId = `dash_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const sendPayload: Record<string, unknown> = {
+        userId: user.id,
+        sessionId: conn.sessionId,
+        to: targetJid,
+        text: parsed.data.text,
+        waMessageId: clientMsgId,
+      };
+      if (parsed.data.quotedMessageId && engine.capabilities?.quotedReplies) {
+        sendPayload.quotedMessageId = parsed.data.quotedMessageId;
+      }
+      if (parsed.data.mentions?.length && engine.capabilities?.mentions) {
+        sendPayload.mentions = parsed.data.mentions;
+      }
+
       const workerRes = await callWorker<{ waMessageId?: string; remoteJid?: string }>(
         '/internal/whatsapp/send',
-        {
-          userId: user.id,
-          sessionId: conn.sessionId,
-          to: targetJid,
-          text: parsed.data.text,
-          waMessageId: clientMsgId,
-        }
+        sendPayload
       );
 
       const finalId = workerRes.waMessageId || clientMsgId;
@@ -650,6 +677,128 @@ export async function createApp() {
       res.json({ ok: true, waMessageId: finalId, remoteJid: finalJid });
     } catch (err) {
       res.status(502).json({ error: err instanceof Error ? err.message : 'Unable to send WhatsApp message' });
+    }
+  });
+
+  const richActionSchema = z.object({
+    remoteJid: z.string().trim().min(3).max(160),
+    action: z.enum(['react', 'edit', 'delete', 'pin', 'ephemeral', 'read', 'presence', 'poll', 'status']),
+    payload: z.record(z.string(), z.unknown()).default({}),
+  });
+
+  app.post('/api/messages/action', rateLimit('wa-rich-action', 40, 60_000), async (req, res) => {
+    try {
+      const user = await requireAuthUser(req, res);
+      if (!user) return;
+      const parsed = richActionSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid WhatsApp action payload' });
+        return;
+      }
+
+      const capabilityByAction: Record<string, string> = {
+        react: 'reactions',
+        edit: 'editMessage',
+        delete: 'deleteMessage',
+        pin: 'pinnedMessages',
+        ephemeral: 'disappearingMessages',
+        read: 'readReceipts',
+        presence: 'presenceIndicators',
+        poll: 'polls',
+        status: 'statusPublish',
+      };
+      const requiredCap = capabilityByAction[parsed.data.action];
+      const engine = await getWhatsAppEngineMode();
+      if (!engine.capabilities?.[requiredCap]) {
+        res.status(501).json({
+          error: `Action "${parsed.data.action}" requires worker capability "${requiredCap}". Upgrade your worker using WHATSAPPBOT_README.md §12.`,
+          requiresWorkerUpdate: true,
+          capability: requiredCap,
+        });
+        return;
+      }
+
+      const conn = await store.getOrCreateBotConnection(user.id);
+      if (conn.status !== 'connected') {
+        res.status(409).json({ error: 'Connect your WhatsApp bot first before performing chat actions.' });
+        return;
+      }
+
+      const workerRes = await callWorker('/internal/whatsapp/action', {
+        userId: user.id,
+        sessionId: conn.sessionId,
+        remoteJid: parsed.data.remoteJid,
+        action: parsed.data.action,
+        payload: parsed.data.payload,
+      });
+      res.json({ ok: true, result: workerRes });
+    } catch (err) {
+      res.status(502).json({ error: err instanceof Error ? err.message : 'WhatsApp rich action failed' });
+    }
+  });
+
+  app.post('/api/messages/summarize', rateLimit('wa-summarize', 20, 60_000), async (req, res) => {
+    try {
+      const user = await requireAuthUser(req, res);
+      if (!user) return;
+      const parsed = z
+        .object({
+          remoteJid: z.string().trim().min(3).max(160),
+          contactLabel: z.string().trim().max(80).optional(),
+        })
+        .safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Select a valid conversation to summarize.' });
+        return;
+      }
+
+      const [messages, { personality }, providers] = await Promise.all([
+        store.listBotMessages(user.id, { contact: parsed.data.remoteJid, limit: 40 }),
+        store.getBotDashboard(user.id),
+        store.listAiProviders(),
+      ]);
+
+      const preferredProviderId = await store.getModelProviderId(personality.modelId);
+      const label = parsed.data.contactLabel || parsed.data.remoteJid.replace(/@.+$/, '');
+      const result = await summarizeConversationThread({
+        contactLabel: label,
+        messages,
+        providers,
+        preferredProviderId,
+        preferredModel: personality.modelId,
+      });
+
+      const updatedAt = new Date().toISOString();
+      const studio = normalizePersonalityStudio(personality.personalityStudio);
+      studio.conversationSummaries[parsed.data.remoteJid] = {
+        summary: result.summary,
+        updatedAt,
+        messageCount: messages.length,
+      };
+      await store.updateBotPersonality(user.id, {
+        personalityStudio: studio as unknown as Record<string, unknown>,
+      });
+
+      if (result.totalTokens > 0) {
+        await store.recordAiUsage({
+          userId: user.id,
+          providerId: result.providerId,
+          modelId: result.model,
+          promptTokens: 0,
+          completionTokens: 0,
+          totalTokens: result.totalTokens,
+        });
+      }
+
+      res.json({
+        ok: true,
+        summary: result.summary,
+        updatedAt,
+        messageCount: messages.length,
+        model: result.model,
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Unable to summarize conversation' });
     }
   });
 
@@ -1644,6 +1793,13 @@ export async function createApp() {
             .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(2000) }))
             .max(16)
             .optional(),
+          remoteJid: z.string().trim().max(160).optional(),
+          attachmentNote: z
+            .object({
+              fileName: z.string().trim().min(1).max(120),
+              textExcerpt: z.string().trim().min(1).max(8000),
+            })
+            .optional(),
           overridePersonality: z.any().optional(),
         })
         .safeParse(req.body);
@@ -1685,6 +1841,9 @@ export async function createApp() {
         providers,
         preferredProviderId,
         appUrl: resolvedAppUrl,
+        remoteJid: parsed.data.remoteJid,
+        isGroup: parsed.data.remoteJid?.endsWith('@g.us'),
+        attachmentNote: parsed.data.attachmentNote,
       });
 
       if (!parsed.data.overridePersonality) {
@@ -2411,7 +2570,7 @@ export async function createApp() {
         action: 'admin.worker.updated',
         targetType: 'system_settings',
       });
-      const engineStatus = await getWhatsAppEngineMode();
+      const engineStatus = await getWhatsAppEngineMode({ bypassCache: true });
       res.json({ ok: true, engineStatus });
     } catch (err) {
       res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to update engine URL' });
@@ -2422,16 +2581,8 @@ export async function createApp() {
     try {
       const admin = await requireAdminUser(req, res);
       if (!admin) return;
-      const engine = await getWhatsAppEngineMode();
-      let remoteHealthy = false;
-      if (engine.mode === 'external' && engine.remoteUrl) {
-        try {
-          const ping = await fetch(`${engine.remoteUrl}/health`, { signal: AbortSignal.timeout(4000) });
-          remoteHealthy = ping.ok;
-        } catch {
-          remoteHealthy = false;
-        }
-      }
+      const engine = await getWhatsAppEngineMode({ bypassCache: true });
+      const remoteHealthy = engine.mode === 'external' && engine.ready;
       res.json({ ok: true, engine, remoteHealthy });
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'Unable to check engine' });

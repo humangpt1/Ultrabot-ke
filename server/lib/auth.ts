@@ -35,7 +35,13 @@ export async function issueSession(res: Response, userId: string): Promise<strin
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 86400 * 1000);
   await store.createSession(userId, tokenHash, expiresAt);
 
-  const isHttps = Boolean(process.env.VERCEL || process.env.NODE_ENV === 'production');
+  const forwardedProto = String(res.req?.headers['x-forwarded-proto'] || '').toLowerCase();
+  const isHttps = Boolean(
+    res.req?.secure ||
+      forwardedProto.includes('https') ||
+      process.env.VERCEL ||
+      process.env.NODE_ENV === 'production'
+  );
   const cookieFlags = [
     `${COOKIE_NAME}=${encodeURIComponent(rawToken)}`,
     'Path=/',

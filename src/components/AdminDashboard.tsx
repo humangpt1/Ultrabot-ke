@@ -1,12 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   ArrowLeft,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Cloud,
   Cpu,
   CreditCard,
+  Download,
   DownloadCloud,
   Edit3,
   LayoutDashboard,
@@ -17,11 +21,13 @@ import {
   Search,
   Send,
   Server,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Users,
   Zap,
 } from 'lucide-react';
+import { resolveWhatsAppCapabilities, type WorkerCapabilitiesMap } from '../../shared/botTypes';
 import { apiFetch } from '../lib/api';
 import { readLocalDraft, writeLocalDraft } from '../lib/draftStorage';
 import MobileBottomNav from './MobileBottomNav';
@@ -54,8 +60,12 @@ interface AdminOverviewData {
     fullName: string;
     role: string;
     status: string;
+    createdAt?: string;
     botStatus: string | null;
     botPhone: string | null;
+    botMethod?: string | null;
+    botLastError?: string | null;
+    lastActivityAt?: string | null;
     subStatus: string | null;
     subPlanId: string | null;
     trialEndsAt: string | null;
@@ -100,10 +110,16 @@ interface AdminOverviewData {
   };
   workerUrl: string;
   engineStatus?: {
-    mode: 'built-in' | 'external' | 'worker_queue' | 'serverless';
+    mode: 'built-in' | 'external' | 'worker_queue' | 'worker_required';
     ready: boolean;
     remoteUrl?: string;
     activeSockets?: number;
+    connectedSessions?: number;
+    workerDatabase?: string;
+    workerVersion?: string | null;
+    capabilities?: WorkerCapabilitiesMap;
+    uptimeSec?: number;
+    lastSweepAt?: string | null;
     lastHeartbeatAt?: string | null;
   };
   workerHeartbeat?: {
@@ -126,6 +142,29 @@ interface AdminOverviewData {
     totalRequests: number;
     totalMessages: number;
   };
+  deviceSummary?: {
+    total: number;
+    connected: number;
+    disconnected: number;
+    initializing: number;
+    error: number;
+  };
+  paymentSummary?: {
+    totalConfirmedKes: number;
+    confirmedCount: number;
+    pendingCount: number;
+    timeoutCount: number;
+  };
+  failedMessages?: Array<{
+    id: string;
+    userId: string;
+    remoteJid: string;
+    status: string;
+    retryCount: number;
+    lastError: string | null;
+    ownerLabel: string;
+    createdAt: string;
+  }>;
   openRouterRecommendedModels?: string[];
   providerPresets: Record<string, ProviderPreset>;
   adminBotPersonality?: {
@@ -226,10 +265,15 @@ export default function AdminDashboard({
   const [addingModel, setAddingModel] = useState(false);
   const [confirmDeleteProvider, setConfirmDeleteProvider] = useState<string | null>(null);
 
-  // User filter + assign plan
+  // User filter + assign plan + compact row drawer
   const [userSearch, setUserSearch] = useState(initialDraft?.userSearch ?? '');
+  const [userFilter, setUserFilter] = useState<'all' | 'connected' | 'active_sub' | 'error' | 'suspended'>('all');
+  const [userSort, setUserSort] = useState<'newest' | 'bot_status' | 'last_active'>('newest');
+  const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
   const [userPlanDraft, setUserPlanDraft] = useState<Record<string, string>>({});
   const [confirmDeleteUser, setConfirmDeleteUser] = useState<string | null>(null);
+  const [modelFilter, setModelFilter] = useState<'all' | 'enabled' | 'disabled'>('all');
+  const [msgDirFilter, setMsgDirFilter] = useState<'all' | 'inbound' | 'outbound'>('all');
 
   // Lipwa M-Pesa config + Test STK
   const [lipwaEmail, setLipwaEmail] = useState(initialDraft?.lipwaEmail ?? '');
@@ -638,21 +682,23 @@ export default function AdminDashboard({
     e.preventDefault();
     setSavingWorker(true);
     setError('');
-    const body = JSON.stringify({ url: workerUrlInput.trim() });
+    const nextUrl = workerUrlInput.trim();
+    const body = JSON.stringify({ url: nextUrl });
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       queueOfflineOp({ url: '/api/admin/worker', method: 'POST', body, label: 'Engine setting' });
       setSavingWorker(false);
       return;
     }
     try {
-      await apiFetch('/api/admin/worker', {
+      const res = await apiFetch<{ engineStatus?: AdminOverviewData['engineStatus'] }>('/api/admin/worker', {
         method: 'POST',
         body,
       });
+      setWorkerUrlInput(nextUrl);
       setNotice(
-        workerUrlInput.trim()
-          ? 'External WhatsApp worker URL saved.'
-          : 'Switched back to built-in WhatsApp engine.'
+        nextUrl
+          ? `External WhatsApp worker URL saved (${res.engineStatus?.mode === 'external' ? 'Reachable & Active' : 'Saved to shared database'}).`
+          : 'Cleared external worker URL — using built-in WhatsApp engine.'
       );
       await load();
     } catch (err) {
@@ -666,14 +712,27 @@ export default function AdminDashboard({
     setError('');
     try {
       const res = await apiFetch<{
-        engine: { mode: string; ready: boolean; remoteUrl?: string };
+        engine: {
+          mode: string;
+          ready: boolean;
+          remoteUrl?: string;
+          activeSockets?: number;
+          connectedSessions?: number;
+          workerDatabase?: string;
+        };
         remoteHealthy: boolean;
       }>('/api/admin/worker/status');
+      const socketInfo =
+        typeof res.engine.connectedSessions === 'number'
+          ? ` · Connected sockets: ${res.engine.connectedSessions}`
+          : '';
+      const dbInfo = res.engine.workerDatabase ? ` · Worker DB: ${res.engine.workerDatabase}` : '';
       setNotice(
         `Engine mode: ${res.engine.mode.toUpperCase()} · Ready: ${res.engine.ready ? 'YES' : 'NO'}${
           res.engine.mode === 'external' ? ` · Remote health: ${res.remoteHealthy ? 'OK' : 'Unreachable'}` : ''
-        }`
+        }${socketInfo}${dbInfo}`
       );
+      await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Engine status check failed');
     }
@@ -787,20 +846,39 @@ export default function AdminDashboard({
     { key: 'engine', label: 'Engine & Logs', shortLabel: 'Engine', icon: <Server className="h-3.5 w-3.5" /> },
   ];
 
-  const filteredCustomers = data.customers.filter((c) => {
-    if (!userSearch.trim()) return true;
-    const q = userSearch.toLowerCase();
-    return (
-      (c.phone || '').toLowerCase().includes(q) ||
-      (c.fullName || '').toLowerCase().includes(q) ||
-      (c.email || '').toLowerCase().includes(q) ||
-      (c.subStatus || '').toLowerCase().includes(q)
-    );
-  });
+  const filteredCustomers = useMemo(() => {
+    const filtered = data.customers.filter((c) => {
+      if (userFilter === 'connected' && c.botStatus !== 'connected') return false;
+      if (userFilter === 'active_sub' && c.subStatus !== 'active') return false;
+      if (userFilter === 'error' && c.botStatus !== 'error') return false;
+      if (userFilter === 'suspended' && c.status !== 'suspended') return false;
+      if (!userSearch.trim()) return true;
+      const q = userSearch.toLowerCase();
+      return (
+        (c.phone || '').toLowerCase().includes(q) ||
+        (c.fullName || '').toLowerCase().includes(q) ||
+        (c.email || '').toLowerCase().includes(q) ||
+        (c.botStatus || '').toLowerCase().includes(q) ||
+        (c.subStatus || '').toLowerCase().includes(q)
+      );
+    });
+    return [...filtered].sort((a, b) => {
+      if (userSort === 'bot_status') {
+        const rank = (s: string | null) => (s === 'connected' ? 0 : s === 'error' ? 1 : s === 'reconnecting' ? 2 : 3);
+        return rank(a.botStatus) - rank(b.botStatus);
+      }
+      if (userSort === 'last_active') {
+        return (b.lastActivityAt || '').localeCompare(a.lastActivityAt || '');
+      }
+      return (b.createdAt || '').localeCompare(a.createdAt || '');
+    });
+  }, [data.customers, userFilter, userSearch, userSort]);
 
-  const filteredModels = data.models.filter((m) =>
-    modelSearch.trim() ? m.id.toLowerCase().includes(modelSearch.toLowerCase()) : true
-  );
+  const filteredModels = data.models.filter((m) => {
+    if (modelFilter === 'enabled' && !m.enabled) return false;
+    if (modelFilter === 'disabled' && m.enabled) return false;
+    return modelSearch.trim() ? m.id.toLowerCase().includes(modelSearch.toLowerCase()) : true;
+  });
 
   const filteredPayments = data.recentPayments.filter((p) =>
     paymentStatusFilter === 'all' ? true : p.status === paymentStatusFilter
@@ -813,109 +891,152 @@ export default function AdminDashboard({
       : true
   );
 
+  const filteredRecentMessages = (data.recentMessages ?? []).filter((m) =>
+    msgDirFilter === 'all' ? true : m.direction === msgDirFilter
+  );
+
+  const resolvedCapabilities = resolveWhatsAppCapabilities(data.engineStatus?.capabilities);
+  const supportedCapabilitiesCount = resolvedCapabilities.filter((c) => c.support === 'SUPPORTED').length;
+
+  function exportUsersCsv() {
+    const escapeCsv = (val: unknown) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+    const headers = ['ID', 'Name', 'Phone', 'Email', 'Role', 'AccountStatus', 'BotStatus', 'BotPhone', 'SubStatus', 'ExpiresAt', 'LastActivity'];
+    const rows = filteredCustomers.map((c) =>
+      [
+        c.id,
+        c.fullName,
+        c.phone ? `+${c.phone}` : '',
+        c.email || '',
+        c.role,
+        c.status,
+        c.botStatus || 'disconnected',
+        c.botPhone ? `+${c.botPhone}` : '',
+        c.subStatus || 'none',
+        c.currentPeriodEnd || c.trialEndsAt || '',
+        c.lastActivityAt || '',
+      ]
+        .map(escapeCsv)
+        .join(',')
+    );
+    const csv = [headers.join(','), ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `ultimate-bot-users-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    setNotice(`Exported ${filteredCustomers.length} user record(s) to CSV.`);
+  }
+
+  const userCounts = {
+    all: data.customers.length,
+    connected: data.customers.filter((c) => c.botStatus === 'connected').length,
+    active_sub: data.customers.filter((c) => c.subStatus === 'active').length,
+    error: data.customers.filter((c) => c.botStatus === 'error').length,
+    suspended: data.customers.filter((c) => c.status === 'suspended').length,
+  };
+
   return (
-    <div className="relative min-h-screen overflow-x-clip bg-[#000000] pb-28 text-zinc-100 lg:pb-16">
+    <div className="relative min-h-screen overflow-x-clip bg-[#000000] pb-28 text-zinc-100 lg:pb-12">
       {/* Subtle 3D Ultimate Bot Logo Ambient Backdrop */}
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
         <img
           src={bot3dBackdrop}
           alt=""
-          className="h-full w-full object-cover object-center opacity-[0.08] mix-blend-screen"
+          className="h-full w-full object-cover object-center opacity-[0.07] mix-blend-screen"
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/80 to-black" />
+        <div className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/85 to-black" />
       </div>
 
-      {/* Frosted Top Header */}
+      {/* Slim Single-Row Frosted Command Header */}
       <header className="glass-panel pt-safe sticky top-0 z-30 border-x-0 border-t-0">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:gap-4 sm:px-6 sm:py-4">
-          <div className="flex items-center gap-3">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-2.5 sm:px-6">
+          {/* Zone 1: Brand */}
+          <div className="flex shrink-0 items-center gap-2.5">
             <img
               src="/icon.svg"
               alt="Ultimate Bot"
-              className="h-9 w-9 rounded-xl shadow-[0_0_20px_rgba(0,255,136,0.28)]"
+              className="h-8 w-8 rounded-lg shadow-[0_0_16px_rgba(0,255,136,0.25)]"
             />
-            <div>
-              <span className="block font-display text-base sm:text-lg font-semibold text-white">
-                Ultimate Bot Admin
-              </span>
-              <span className="text-xs text-[#00FF88]">Platform Command Center</span>
-            </div>
+            <span className="whitespace-nowrap font-display text-sm font-semibold tracking-tight text-white sm:text-base">
+              Ultimate Bot Admin
+            </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Zone 2: Inline Desktop Nav Links */}
+          <nav className="hidden items-center gap-1 lg:flex">
+            {tabs.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setTab(t.key)}
+                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                  tab === t.key
+                    ? 'bg-[#00FF88]/12 text-[#00FF88] ring-1 ring-[#00FF88]/35'
+                    : 'text-zinc-400 hover:bg-white/[0.04] hover:text-white'
+                }`}
+              >
+                {t.icon}
+                <span>{t.label}</span>
+              </button>
+            ))}
+          </nav>
+
+          {/* Zone 3: Compact Actions */}
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <div className="sm:hidden">
               <TextSizeControl compact />
             </div>
-            <div className="hidden sm:block">
+            <div className="hidden xl:block">
               <TextSizeControl />
             </div>
             <span
-              className={`hidden items-center gap-1 rounded-lg border px-2.5 py-1 font-mono text-xs md:inline-flex ${
+              className={`hidden items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-1 font-mono text-[11px] md:inline-flex ${
                 draftState === 'offline'
                   ? 'border-amber-500/40 bg-amber-950/30 text-amber-300'
                   : draftState === 'saving'
                     ? 'border-[#00A3FF]/40 bg-[#00A3FF]/10 text-[#00A3FF]'
-                    : 'border-[#00FF88]/30 bg-[#00FF88]/10 text-[#00FF88]'
+                    : 'border-white/10 bg-white/[0.03] text-zinc-400'
               }`}
               title="All admin drafts & offline changes autosave every 2 seconds"
             >
               {draftState === 'offline' ? (
-                <Cloud className="h-3.5 w-3.5" />
+                <Cloud className="h-3 w-3 text-amber-300" />
               ) : (
-                <CheckCircle2 className="h-3.5 w-3.5" />
+                <CheckCircle2 className="h-3 w-3 text-[#00FF88]" />
               )}
-              <span>
-                {draftState === 'offline'
-                  ? 'Saved Offline'
-                  : draftState === 'saving'
-                    ? 'Autosaving...'
-                    : '2s Autosave On'}
-              </span>
+              <span>{draftState === 'offline' ? 'Offline' : draftState === 'saving' ? 'Saving' : 'Synced'}</span>
             </span>
             <PWAInstallButton compact />
             <button
               type="button"
               onClick={() => void load()}
               aria-label="Refresh admin data"
-              className="rounded-xl border border-white/10 bg-white/[0.04] p-2 text-zinc-300 hover:border-[#00FF88] hover:text-[#00FF88]"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-zinc-300 hover:border-[#00FF88] hover:text-[#00FF88]"
             >
               <RefreshCw className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
               onClick={onBackToClient}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/15 bg-black/50 px-3 py-2 text-xs text-zinc-200 hover:border-[#00FF88]"
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/15 bg-black/50 px-2.5 text-xs text-zinc-200 hover:border-[#00FF88]"
             >
-              <ArrowLeft className="h-3.5 w-3.5" /> <span className="hidden sm:inline">My Bot View</span>
-              <span className="sm:hidden">Bot</span>
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">My Bot</span>
             </button>
             <button
               type="button"
               onClick={onLogout}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/15 px-3 py-2 text-xs text-zinc-400 hover:text-white"
+              aria-label="Sign out"
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/15 px-2.5 text-xs text-zinc-400 hover:text-white"
             >
-              <LogOut className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Sign Out</span>
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Sign Out</span>
             </button>
           </div>
-        </div>
-
-        {/* Desktop Navigation Tabs (Mobile uses Telegram Bottom Nav) */}
-        <div className="mx-auto hidden max-w-7xl gap-1.5 overflow-x-auto border-t border-white/5 px-6 py-2.5 lg:flex">
-          {tabs.map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              onClick={() => setTab(t.key)}
-              className={`inline-flex items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold transition-all ${
-                tab === t.key
-                  ? 'neon-glow-card text-[#00FF88]'
-                  : 'text-zinc-400 hover:bg-white/[0.04] hover:text-white'
-              }`}
-            >
-              {t.icon}
-              <span>{t.label}</span>
-            </button>
-          ))}
         </div>
       </header>
 
@@ -933,76 +1054,143 @@ export default function AdminDashboard({
 
         {/* TAB 1: OVERVIEW */}
         {tab === 'overview' && (
-          <div className="space-y-6">
-            <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-              <div className="glass-card rounded-2xl p-5">
-                <p className="text-xs text-zinc-400">Total Users</p>
-                <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-white">
+          <div className="space-y-5">
+            {/* 4-Card High-Density KPI Strip */}
+            <section className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setUserFilter('all');
+                  setTab('users');
+                }}
+                className="glass-card rounded-2xl p-4 text-left transition-colors hover:border-white/25"
+              >
+                <p className="text-xs text-zinc-400">Total Accounts</p>
+                <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-white">
                   {data.customers.length}
                 </p>
-              </div>
-              <div className="neon-glow-card rounded-2xl p-5">
-                <p className="text-xs text-zinc-400">Connected Bots</p>
-                <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#00FF88]">
-                  {data.customers.filter((c) => c.botStatus === 'connected').length}
+                <p className="mt-1 font-mono text-[11px] tabular-nums text-zinc-400">
+                  {userCounts.active_sub} paid · {userCounts.suspended} suspended
                 </p>
-              </div>
-              <div className="glass-card rounded-2xl p-5">
-                <p className="text-xs text-zinc-400">Active AI Providers</p>
-                <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#00FF88]">
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setUserFilter(userCounts.error > 0 ? 'error' : 'connected');
+                  setTab('users');
+                }}
+                className="neon-glow-card rounded-2xl p-4 text-left transition-colors hover:border-[#00FF88]/50"
+              >
+                <p className="text-xs text-zinc-400">WhatsApp Fleet</p>
+                <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#00FF88]">
+                  {data.deviceSummary?.connected ?? userCounts.connected}
+                  <span className="ml-1.5 text-xs font-normal text-zinc-400">/ {data.deviceSummary?.total ?? data.customers.length}</span>
+                </p>
+                <div className="mt-1.5 flex h-1 overflow-hidden rounded-full bg-white/10">
+                  <div
+                    className="bg-[#00FF88]"
+                    style={{
+                      width: `${Math.round(((data.deviceSummary?.connected ?? 0) / Math.max(1, data.customers.length)) * 100)}%`,
+                    }}
+                  />
+                  <div
+                    className="bg-[#00A3FF]"
+                    style={{
+                      width: `${Math.round(((data.deviceSummary?.initializing ?? 0) / Math.max(1, data.customers.length)) * 100)}%`,
+                    }}
+                  />
+                  <div
+                    className="bg-red-500"
+                    style={{
+                      width: `${Math.round(((data.deviceSummary?.error ?? 0) / Math.max(1, data.customers.length)) * 100)}%`,
+                    }}
+                  />
+                </div>
+                <p className="mt-1 font-mono text-[11px] tabular-nums text-zinc-400">
+                  {data.deviceSummary?.initializing ?? 0} linking · {data.deviceSummary?.error ?? 0} error
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setTab('ai')}
+                className="glass-card rounded-2xl p-4 text-left transition-colors hover:border-white/25"
+              >
+                <p className="text-xs text-zinc-400">AI Pool &amp; Tokens</p>
+                <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-white">
                   {data.providers.filter((p) => p.enabled).length}
+                  <span className="ml-1.5 text-xs font-normal text-zinc-400">
+                    providers · {data.models.filter((m) => m.enabled).length} models
+                  </span>
                 </p>
-              </div>
-              <div className="glass-card rounded-2xl p-5">
-                <p className="text-xs text-zinc-400">Confirmed Payments</p>
-                <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-white">
-                  {data.recentPayments.filter((p) => p.status === 'CONFIRMED').length}
+                <p className="mt-1 font-mono text-[11px] tabular-nums text-[#00A3FF]">
+                  {(data.aiUsageSummary?.totalTokens ?? 0).toLocaleString()} tokens processed
                 </p>
-              </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setTab('billing')}
+                className="glass-card rounded-2xl p-4 text-left transition-colors hover:border-white/25"
+              >
+                <p className="text-xs text-zinc-400">M-Pesa Confirmed</p>
+                <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#00FF88]">
+                  KES {(data.paymentSummary?.totalConfirmedKes ?? 0).toLocaleString()}
+                </p>
+                <p className="mt-1 font-mono text-[11px] tabular-nums text-zinc-400">
+                  {data.paymentSummary?.confirmedCount ?? data.recentPayments.filter((p) => p.status === 'CONFIRMED').length} confirmed ·{' '}
+                  {data.paymentSummary?.pendingCount ?? 0} pending
+                </p>
+              </button>
             </section>
 
+            {/* Operational Snapshot + Triage */}
             <section className="grid gap-4 md:grid-cols-3">
-              <div className="glass-card rounded-2xl p-5">
-                <p className="text-xs font-semibold text-white">AI Usage &amp; Volume</p>
-                <div className="mt-3 space-y-2 text-xs text-zinc-400">
+              <div className="glass-card rounded-2xl p-4">
+                <p className="text-xs font-semibold text-white">Traffic &amp; AI Metrics</p>
+                <div className="mt-3 space-y-1.5 text-xs text-zinc-400">
+                  <div className="flex justify-between">
+                    <span>WhatsApp Messages</span>
+                    <span className="font-mono tabular-nums text-white">
+                      {(data.aiUsageSummary?.totalMessages ?? 0).toLocaleString()}
+                    </span>
+                  </div>
                   <div className="flex justify-between">
                     <span>AI Requests Logged</span>
-                    <span className="font-mono text-white">
+                    <span className="font-mono tabular-nums text-white">
                       {(data.aiUsageSummary?.totalRequests ?? 0).toLocaleString()}
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span>Total Tokens Processed</span>
-                    <span className="font-mono text-[#00FF88]">
-                      {(data.aiUsageSummary?.totalTokens ?? 0).toLocaleString()}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>WhatsApp Messages</span>
-                    <span className="font-mono text-white">
-                      {(data.aiUsageSummary?.totalMessages ?? 0).toLocaleString()}
+                    <span>Failed Send Retries</span>
+                    <span className={`font-mono tabular-nums ${(data.failedMessages?.length ?? 0) > 0 ? 'text-amber-300' : 'text-zinc-400'}`}>
+                      {data.failedMessages?.length ?? 0}
                     </span>
                   </div>
                 </div>
               </div>
 
-              <div className="glass-card rounded-2xl p-5">
-                <p className="text-xs font-semibold text-white">Platform Integrations</p>
-                <div className="mt-3 space-y-2 text-xs text-zinc-400">
+              <div className="glass-card rounded-2xl p-4">
+                <p className="text-xs font-semibold text-white">Live Integrations</p>
+                <div className="mt-3 space-y-1.5 text-xs text-zinc-400">
                   <div className="flex justify-between">
                     <span>WhatsApp Engine</span>
                     <span className="font-mono text-[#00FF88]">
                       {(data.engineStatus?.mode || 'built-in').replace('_', ' ').toUpperCase()}
+                      {data.engineStatus?.workerVersion ? ` v${data.engineStatus.workerVersion}` : ''}
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span>Worker Heartbeat</span>
-                    <span
-                      className={`font-mono ${data.workerHeartbeat?.alive ? 'text-[#00FF88]' : 'text-zinc-400'}`}
-                    >
-                      {data.workerHeartbeat?.alive
-                        ? `ALIVE (${data.workerHeartbeat.activeSessions} active)`
-                        : 'STANDBY'}
+                    <span className={`font-mono ${data.workerHeartbeat?.alive ? 'text-[#00FF88]' : 'text-zinc-400'}`}>
+                      {data.workerHeartbeat?.alive ? `ALIVE (${data.workerHeartbeat.activeSessions} sockets)` : 'STANDBY'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Worker Capabilities</span>
+                    <span className="font-mono tabular-nums text-[#00A3FF]">
+                      {supportedCapabilitiesCount}/{resolvedCapabilities.length} active
                     </span>
                   </div>
                   <div className="flex justify-between">
@@ -1011,72 +1199,67 @@ export default function AdminDashboard({
                       {data.lipwa.configured ? 'ACTIVE' : 'NEEDS SETUP'}
                     </span>
                   </div>
-                  <div className="flex justify-between">
-                    <span>Built-in Gemini Helper</span>
-                    <span className={`font-mono ${data.geminiConfigured ? 'text-[#00FF88]' : 'text-zinc-500'}`}>
-                      {data.geminiConfigured ? 'READY' : 'POOL FALLBACK'}
-                    </span>
-                  </div>
                 </div>
               </div>
 
-              <div className="glass-card rounded-2xl p-5">
-                <p className="text-xs font-semibold text-white">Quick Jump</p>
+              <div className="glass-card rounded-2xl p-4">
+                <p className="text-xs font-semibold text-white">Quick Command Actions</p>
                 <div className="mt-3 grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => setTab('ai')}
-                    className="rounded-xl border border-white/10 bg-black/50 py-2 text-xs text-zinc-200 hover:border-[#00FF88]"
+                    className="rounded-lg border border-white/10 bg-black/50 py-1.5 text-xs text-zinc-200 hover:border-[#00FF88]"
                   >
                     + Add AI Key
                   </button>
                   <button
                     type="button"
-                    onClick={() => setTab('billing')}
-                    className="rounded-xl border border-white/10 bg-black/50 py-2 text-xs text-zinc-200 hover:border-[#00FF88]"
+                    onClick={() => {
+                      setPaymentStatusFilter('PENDING');
+                      setTab('billing');
+                    }}
+                    className="rounded-lg border border-white/10 bg-black/50 py-1.5 text-xs text-zinc-200 hover:border-[#00FF88]"
                   >
-                    Lipwa &amp; Plans
+                    Pending M-Pesa
                   </button>
                   <button
                     type="button"
-                    onClick={() => setTab('users')}
-                    className="rounded-xl border border-white/10 bg-black/50 py-2 text-xs text-zinc-200 hover:border-[#00FF88]"
+                    onClick={() => void checkEngineStatus()}
+                    className="rounded-lg border border-white/10 bg-black/50 py-1.5 text-xs text-zinc-200 hover:border-[#00FF88]"
                   >
-                    Manage Users
+                    Ping Worker
                   </button>
                   <button
                     type="button"
-                    onClick={() => setTab('engine')}
-                    className="rounded-xl border border-white/10 bg-black/50 py-2 text-xs text-zinc-200 hover:border-[#00FF88]"
+                    onClick={exportUsersCsv}
+                    className="rounded-lg border border-white/10 bg-black/50 py-1.5 text-xs text-zinc-200 hover:border-[#00FF88]"
                   >
-                    Engine Status
+                    Export Users CSV
                   </button>
                 </div>
               </div>
             </section>
 
-            <div className="grid gap-6 lg:grid-cols-2">
-              <section className="glass-card rounded-2xl p-6">
-                <div className="flex items-center justify-between border-b border-white/10 pb-3">
+            {/* Compact Activity & Live WhatsApp Feed */}
+            <div className="grid gap-5 lg:grid-cols-2">
+              <section className="glass-card rounded-2xl p-5">
+                <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
                   <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-white">
-                    <Activity className="h-4 w-4 text-[#00FF88]" /> Recent Platform Activity
+                    <Activity className="h-4 w-4 text-[#00FF88]" /> Audit Trail
                   </h2>
                   <button
                     type="button"
                     onClick={() => setTab('engine')}
                     className="text-xs text-[#00FF88] hover:underline"
                   >
-                    View all logs
+                    Inspect all
                   </button>
                 </div>
-                <div className="mt-3 space-y-2 text-xs">
+                <div className="mt-2.5 divide-y divide-white/[0.06] text-xs">
                   {data.logs.slice(0, 8).map((l) => (
-                    <div
-                      key={l.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/5 bg-black/40 px-3 py-2"
-                    >
-                      <span className="font-mono text-zinc-200">{l.action}</span>
-                      <span className="font-mono text-zinc-500">
+                    <div key={l.id} className="flex items-center justify-between gap-3 py-1.5">
+                      <span className="truncate font-mono text-zinc-200">{l.action}</span>
+                      <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-500">
                         {new Date(l.createdAt).toLocaleString()}
                       </span>
                     </div>
@@ -1084,47 +1267,45 @@ export default function AdminDashboard({
                 </div>
               </section>
 
-              <section className="glass-card rounded-2xl p-6">
-                <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <section className="glass-card rounded-2xl p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
                   <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-white">
-                    <Send className="h-4 w-4 text-[#00A3FF]" /> Recent WhatsApp Messages
+                    <Send className="h-4 w-4 text-[#00A3FF]" /> Live WhatsApp Stream
                   </h2>
-                  <span className="font-mono text-[11px] text-zinc-400">
-                    {(data.recentMessages ?? []).length} synced
-                  </span>
-                </div>
-                <div className="mt-3 max-h-[300px] space-y-2 overflow-y-auto pr-1 text-xs">
-                  {(data.recentMessages ?? []).length === 0 ? (
-                    <p className="py-6 text-center text-zinc-500">
-                      No WhatsApp messages recorded yet. Connected bots will log inbound &amp; outbound chats here.
-                    </p>
-                  ) : (
-                    (data.recentMessages ?? []).slice(0, 20).map((m) => (
-                      <div
-                        key={m.id}
-                        className="rounded-xl border border-white/5 bg-black/40 px-3 py-2"
+                  <div className="flex items-center gap-1 rounded-lg bg-black/60 p-0.5 text-[11px]">
+                    {(['all', 'inbound', 'outbound'] as const).map((dir) => (
+                      <button
+                        key={dir}
+                        type="button"
+                        onClick={() => setMsgDirFilter(dir)}
+                        className={`rounded-md px-2 py-0.5 capitalize transition-colors ${
+                          msgDirFilter === dir ? 'bg-[#00FF88] font-semibold text-black' : 'text-zinc-400 hover:text-white'
+                        }`}
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-mono text-[11px] font-semibold text-white">
-                            {m.ownerLabel} ·{' '}
-                            <span className="text-zinc-400">
-                              {m.remoteJid.replace(/@.+$/, '')}
-                            </span>
+                        {dir}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="mt-2.5 max-h-[290px] divide-y divide-white/[0.06] overflow-y-auto pr-1 text-xs">
+                  {filteredRecentMessages.length === 0 ? (
+                    <p className="py-6 text-center text-zinc-500">No WhatsApp messages match the filter.</p>
+                  ) : (
+                    filteredRecentMessages.slice(0, 20).map((m) => (
+                      <div key={m.id} className="py-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate font-mono text-[11px] text-white">
+                            {m.ownerLabel} · <span className="text-zinc-400">{m.remoteJid.replace(/@.+$/, '')}</span>
                           </span>
                           <span
-                            className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] uppercase ${
-                              m.direction === 'inbound'
-                                ? 'bg-[#00A3FF]/15 text-[#00A3FF]'
-                                : 'bg-[#00FF88]/15 text-[#00FF88]'
+                            className={`shrink-0 font-mono text-[10px] uppercase ${
+                              m.direction === 'inbound' ? 'text-[#00A3FF]' : 'text-[#00FF88]'
                             }`}
                           >
-                            {m.direction}
+                            {m.direction} · {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                           </span>
                         </div>
-                        <p className="mt-1 line-clamp-2 text-zinc-300">{m.content}</p>
-                        <p className="mt-1 font-mono text-[10px] text-zinc-500">
-                          {new Date(m.createdAt).toLocaleString()}
-                        </p>
+                        <p className="mt-0.5 line-clamp-1 text-zinc-300">{m.content}</p>
                       </div>
                     ))
                   )}
@@ -1340,23 +1521,43 @@ export default function AdminDashboard({
                 </button>
               </form>
 
-              <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1 rounded-lg bg-black/60 p-0.5 text-[11px]">
+                  {(['all', 'enabled', 'disabled'] as const).map((mf) => (
+                    <button
+                      key={mf}
+                      type="button"
+                      onClick={() => setModelFilter(mf)}
+                      className={`rounded-md px-2 py-0.5 capitalize transition-colors ${
+                        modelFilter === mf ? 'bg-[#00FF88] font-semibold text-black' : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      {mf}
+                    </button>
+                  ))}
+                </div>
+                <span className="font-mono text-[11px] tabular-nums text-zinc-500">
+                  {filteredModels.length} shown
+                </span>
+              </div>
+
+              <div className="max-h-[380px] divide-y divide-white/[0.06] overflow-y-auto rounded-xl border border-white/10 bg-black/45">
                 {filteredModels.length === 0 ? (
-                  <p className="text-xs text-zinc-500">Add an AI provider to sync available models.</p>
+                  <p className="p-4 text-xs text-zinc-500">No models matching filter.</p>
                 ) : (
                   filteredModels.map((m) => (
                     <div
                       key={m.id}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-xs"
+                      className="flex items-center justify-between gap-2 px-3 py-1.5 text-xs transition-colors hover:bg-white/[0.02]"
                     >
-                      <span className="truncate font-mono text-white">{m.id}</span>
+                      <span className="truncate font-mono text-zinc-200">{m.id}</span>
                       <div className="flex shrink-0 items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() =>
                             void runAction({ type: 'set_default_model', modelId: m.id }, `Default model set to ${m.id}`)
                           }
-                          className={`rounded-lg px-2 py-0.5 text-[11px] ${
+                          className={`rounded px-2 py-0.5 text-[11px] ${
                             m.isDefault
                               ? 'border border-[#00FF88]/50 text-[#00FF88]'
                               : 'border border-white/10 text-zinc-400 hover:text-white'
@@ -1367,7 +1568,7 @@ export default function AdminDashboard({
                         <button
                           type="button"
                           onClick={() => void runAction({ type: 'toggle_model', modelId: m.id, enabled: !m.enabled })}
-                          className={`rounded-lg px-2 py-0.5 text-[11px] font-semibold ${
+                          className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
                             m.enabled ? 'bg-[#00FF88] text-black' : 'border border-white/15 text-zinc-500'
                           }`}
                         >
@@ -1490,180 +1691,292 @@ export default function AdminDashboard({
           </div>
         )}
 
-        {/* TAB 3: USERS & BOTS */}
+        {/* TAB 3: USERS & BOTS (HIGH-DENSITY COMPACT TABLE) */}
         {tab === 'users' && (
-          <section className="glass-card rounded-2xl p-6">
-            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-4">
+          <section className="glass-card rounded-2xl p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
               <div>
                 <h2 className="font-display text-base font-semibold text-white">
-                  Users, Subscriptions &amp; Bot Sessions
+                  Users &amp; Bot Sessions
                 </h2>
                 <p className="text-xs text-zinc-400">
-                  Assign plans directly, extend days, revoke subscriptions, reconnect/disconnect bots, or suspend
-                  accounts.
+                  Compact live directory ({filteredCustomers.length} of {data.customers.length}). Click Manage on any row for full plan &amp; session controls.
                 </p>
               </div>
-              <div className="relative">
-                <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-zinc-500" />
-                <input
-                  value={userSearch}
-                  onChange={(e) => setUserSearch(e.target.value)}
-                  placeholder="Search phone or status..."
-                  className="glass-input rounded-xl py-1.5 pr-3 pl-8 text-xs text-white"
-                />
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-zinc-500" />
+                  <input
+                    value={userSearch}
+                    onChange={(e) => setUserSearch(e.target.value)}
+                    placeholder="Search phone, email, name..."
+                    className="glass-input h-8 rounded-lg pr-3 pl-8 text-xs text-white"
+                  />
+                </div>
+                <select
+                  value={userSort}
+                  onChange={(e) => setUserSort(e.target.value as 'newest' | 'bot_status' | 'last_active')}
+                  className="glass-input h-8 rounded-lg px-2.5 text-xs text-white"
+                >
+                  <option value="newest">Sort: Newest</option>
+                  <option value="bot_status">Sort: Bot Status</option>
+                  <option value="last_active">Sort: Last Activity</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={exportUsersCsv}
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/15 bg-black/50 px-3 text-xs text-zinc-200 hover:border-[#00FF88] hover:text-[#00FF88]"
+                >
+                  <Download className="h-3.5 w-3.5" /> CSV
+                </button>
               </div>
             </div>
 
-            <div className="mt-4 overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-white/10 text-zinc-500">
-                  <tr>
-                    <th className="py-2.5 pr-4">Phone / User</th>
-                    <th className="py-2.5 pr-4">Role</th>
-                    <th className="py-2.5 pr-4">Bot</th>
-                    <th className="py-2.5 pr-4">Subscription</th>
-                    <th className="py-2.5 pr-4">Assign Plan</th>
-                    <th className="py-2.5 text-right">Controls</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/5">
-                  {filteredCustomers.map((c) => {
-                    const selectedPlan = userPlanDraft[c.id] || c.subPlanId || data.plans[0]?.id || '';
-                    return (
-                      <tr key={c.id}>
-                        <td className="py-3 pr-4 font-mono text-white">
-                          <div>{c.phone ? `+${c.phone}` : c.email || c.fullName}</div>
-                          <div className="text-[11px] text-zinc-500">{c.status}</div>
-                        </td>
-                        <td className="py-3 pr-4 font-mono text-zinc-400">{c.role}</td>
-                        <td
-                          className={`py-3 pr-4 font-mono ${
-                            c.botStatus === 'connected' ? 'text-[#00FF88]' : 'text-zinc-400'
-                          }`}
-                        >
-                          {c.botStatus || 'disconnected'}
-                        </td>
-                        <td className="py-3 pr-4 font-mono text-zinc-300">
-                          <div>{c.subStatus || 'none'}</div>
-                          {(c.currentPeriodEnd || c.trialEndsAt) && (
-                            <div className="text-[11px] text-zinc-500">
-                              Ends {new Date(c.currentPeriodEnd || c.trialEndsAt || '').toLocaleDateString()}
-                            </div>
+            {/* Segmented Filter Bar */}
+            <div className="mt-3 flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'all', label: `All (${userCounts.all})` },
+                  { id: 'connected', label: `Connected (${userCounts.connected})` },
+                  { id: 'active_sub', label: `Paid (${userCounts.active_sub})` },
+                  { id: 'error', label: `Errors (${userCounts.error})` },
+                  { id: 'suspended', label: `Suspended (${userCounts.suspended})` },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setUserFilter(f.id)}
+                  className={`whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-medium tabular-nums transition-colors ${
+                    userFilter === f.id
+                      ? 'bg-[#00FF88] font-semibold text-black'
+                      : 'border border-white/10 bg-black/45 text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="mt-3 overflow-x-auto rounded-xl border border-white/10 bg-black/40">
+              {filteredCustomers.length === 0 ? (
+                <p className="p-6 text-center text-xs text-zinc-500">No users matching current search or filter.</p>
+              ) : (
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead className="border-b border-white/10 bg-white/[0.02] text-[11px] font-medium text-zinc-400">
+                    <tr>
+                      <th className="whitespace-nowrap py-2 pr-3 pl-3">User / Phone</th>
+                      <th className="whitespace-nowrap px-2.5 py-2">Account</th>
+                      <th className="whitespace-nowrap px-2.5 py-2">WhatsApp</th>
+                      <th className="whitespace-nowrap px-2.5 py-2">Subscription</th>
+                      <th className="whitespace-nowrap px-2.5 py-2">Last Active</th>
+                      <th className="whitespace-nowrap py-2 pr-3 pl-2.5 text-right">Quick Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/[0.06]">
+                    {filteredCustomers.map((c) => {
+                      const isExpanded = expandedUserId === c.id;
+                      const selectedPlan = userPlanDraft[c.id] || c.subPlanId || data.plans[0]?.id || '';
+                      const endDateStr = c.currentPeriodEnd || c.trialEndsAt;
+                      const activePlanName = data.plans.find((p) => p.id === c.subPlanId)?.name;
+
+                      return (
+                        <Fragment key={c.id}>
+                          <tr
+                            className={`transition-colors hover:bg-white/[0.03] ${isExpanded ? 'bg-white/[0.03]' : ''}`}
+                          >
+                            <td className="max-w-[210px] py-1.5 pr-3 pl-3 align-middle whitespace-nowrap font-mono text-white">
+                              <div className="flex items-center gap-1.5 truncate">
+                                <span className="truncate">{c.phone ? `+${c.phone}` : c.email || c.fullName}</span>
+                                {c.role === 'admin' && (
+                                  <span className="shrink-0 text-[10px] font-semibold text-[#00A3FF]">ADMIN</span>
+                                )}
+                              </div>
+                            </td>
+
+                            <td className="px-2.5 py-1.5 align-middle whitespace-nowrap font-mono text-[11px]">
+                              <span className={c.status === 'active' ? 'text-[#00FF88]' : 'text-red-400'}>
+                                {c.status}
+                              </span>
+                            </td>
+
+                            <td
+                              className="max-w-[160px] truncate px-2.5 py-1.5 align-middle whitespace-nowrap font-mono text-[11px]"
+                              title={c.botLastError || undefined}
+                            >
+                              <span
+                                className={
+                                  c.botStatus === 'connected'
+                                    ? 'text-[#00FF88]'
+                                    : c.botStatus === 'error'
+                                      ? 'text-red-400'
+                                      : c.botStatus === 'reconnecting'
+                                        ? 'text-amber-300'
+                                        : 'text-zinc-400'
+                                }
+                              >
+                                {c.botStatus || 'disconnected'}
+                              </span>
+                            </td>
+
+                            <td className="px-2.5 py-1.5 align-middle whitespace-nowrap font-mono text-[11px] tabular-nums text-zinc-300">
+                              <span>{activePlanName || c.subStatus || 'none'}</span>
+                              {endDateStr && (
+                                <span className="text-zinc-500"> · {new Date(endDateStr).toLocaleDateString()}</span>
+                              )}
+                            </td>
+
+                            <td className="px-2.5 py-1.5 align-middle whitespace-nowrap font-mono text-[11px] tabular-nums text-zinc-500">
+                              {c.lastActivityAt ? new Date(c.lastActivityAt).toLocaleDateString() : '—'}
+                            </td>
+
+                            <td className="py-1.5 pr-3 pl-2.5 text-right align-middle whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void runAction({ type: 'extend_subscription', userId: c.id, days: 7 }, '+7 days added.')
+                                  }
+                                  className="h-6 rounded border border-white/15 px-1.5 font-mono text-[11px] text-[#00FF88] hover:border-[#00FF88]/50"
+                                >
+                                  +7d
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void runAction({ type: 'extend_subscription', userId: c.id, days: 30 }, '+30 days added.')
+                                  }
+                                  className="h-6 rounded border border-white/15 px-1.5 font-mono text-[11px] text-[#00FF88] hover:border-[#00FF88]/50"
+                                >
+                                  +30d
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void runAction({ type: 'reconnect_bot', userId: c.id }, 'Reconnect queued.')}
+                                  className="h-6 rounded border border-white/15 px-2 text-[11px] text-[#00A3FF] hover:border-[#00A3FF]/50"
+                                >
+                                  Reconnect
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setExpandedUserId(isExpanded ? null : c.id)}
+                                  className={`inline-flex h-6 items-center gap-0.5 rounded border px-2 text-[11px] transition-colors ${
+                                    isExpanded
+                                      ? 'border-[#00FF88] bg-[#00FF88]/15 text-[#00FF88]'
+                                      : 'border-white/15 text-zinc-300 hover:border-white/35'
+                                  }`}
+                                >
+                                  Manage
+                                  {isExpanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+
+                          {isExpanded && (
+                            <tr key={`${c.id}-drawer`} className="bg-white/[0.025]">
+                              <td colSpan={6} className="px-3 py-2.5">
+                                <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+                                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] text-zinc-400">
+                                    <span>Name: <strong className="text-zinc-200">{c.fullName}</strong></span>
+                                    {c.email && <span>Email: <strong className="text-zinc-200">{c.email}</strong></span>}
+                                    {c.botPhone && <span>WA Phone: <strong className="text-zinc-200">+{c.botPhone}</strong></span>}
+                                    {c.botMethod && <span>Link: <strong className="text-zinc-200">{c.botMethod}</strong></span>}
+                                    {c.botLastError && (
+                                      <span className="text-red-400">Last Error: {c.botLastError}</span>
+                                    )}
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <select
+                                      value={selectedPlan}
+                                      onChange={(e) =>
+                                        setUserPlanDraft((prev) => ({ ...prev, [c.id]: e.target.value }))
+                                      }
+                                      className="glass-input h-7 rounded-md px-2 text-[11px] text-white"
+                                    >
+                                      {data.plans.map((p) => (
+                                        <option key={p.id} value={p.id}>
+                                          {p.name}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        selectedPlan &&
+                                        void runAction(
+                                          { type: 'assign_plan', userId: c.id, planId: selectedPlan },
+                                          'Subscription plan assigned.'
+                                        )
+                                      }
+                                      className="h-7 rounded-md border border-[#00FF88]/40 px-2.5 text-[11px] font-medium text-[#00FF88] hover:bg-[#00FF88] hover:text-black"
+                                    >
+                                      Assign Plan
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void runAction({ type: 'revoke_subscription', userId: c.id }, 'Subscription revoked.')
+                                      }
+                                      className="h-7 rounded-md border border-white/15 px-2.5 text-[11px] text-amber-300"
+                                    >
+                                      Revoke Sub
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void runAction({
+                                          type: 'set_user_status',
+                                          userId: c.id,
+                                          status: c.status === 'active' ? 'suspended' : 'active',
+                                        })
+                                      }
+                                      className="h-7 rounded-md border border-white/15 px-2.5 text-[11px] text-zinc-200"
+                                    >
+                                      {c.status === 'active' ? 'Suspend User' : 'Activate User'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void runAction({ type: 'disconnect_bot', userId: c.id }, 'Bot disconnected.')
+                                      }
+                                      className="h-7 rounded-md border border-red-900/60 px-2.5 text-[11px] text-red-400"
+                                    >
+                                      Disconnect Bot
+                                    </button>
+                                    {c.role !== 'admin' &&
+                                      (confirmDeleteUser === c.id ? (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            void runAction({ type: 'delete_user', userId: c.id }, 'User deleted.')
+                                          }
+                                          className="h-7 rounded-md bg-red-600 px-2.5 text-[11px] font-semibold text-white"
+                                        >
+                                          Confirm Delete
+                                        </button>
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          onClick={() => setConfirmDeleteUser(c.id)}
+                                          className="inline-flex h-7 items-center gap-1 rounded-md border border-red-900/60 px-2 text-[11px] text-red-400 hover:bg-red-950/40"
+                                        >
+                                          <Trash2 className="h-3 w-3" /> Delete
+                                        </button>
+                                      ))}
+                                  </div>
+                                </div>
+                              </td>
+                            </tr>
                           )}
-                        </td>
-                        <td className="py-3 pr-4">
-                          <div className="flex items-center gap-1.5">
-                            <select
-                              value={selectedPlan}
-                              onChange={(e) =>
-                                setUserPlanDraft((prev) => ({ ...prev, [c.id]: e.target.value }))
-                              }
-                              className="glass-input rounded-lg px-2 py-1 text-[11px] text-white"
-                            >
-                              {data.plans.map((p) => (
-                                <option key={p.id} value={p.id}>
-                                  {p.name}
-                                </option>
-                              ))}
-                            </select>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                selectedPlan &&
-                                void runAction(
-                                  { type: 'assign_plan', userId: c.id, planId: selectedPlan },
-                                  'Subscription plan assigned.'
-                                )
-                              }
-                              className="rounded-lg border border-[#00FF88]/40 px-2 py-1 text-[11px] text-[#00FF88] hover:bg-[#00FF88] hover:text-black"
-                            >
-                              Apply
-                            </button>
-                          </div>
-                        </td>
-                        <td className="py-3 text-right">
-                          <div className="flex flex-wrap justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void runAction({ type: 'extend_subscription', userId: c.id, days: 7 }, '+7 days added.')
-                              }
-                              className="rounded-lg border border-white/15 px-2 py-1 text-[11px] text-[#00FF88]"
-                            >
-                              +7d
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void runAction({ type: 'extend_subscription', userId: c.id, days: 30 }, '+30 days added.')
-                              }
-                              className="rounded-lg border border-white/15 px-2 py-1 text-[11px] text-[#00FF88]"
-                            >
-                              +30d
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void runAction({ type: 'revoke_subscription', userId: c.id }, 'Subscription revoked.')
-                              }
-                              className="rounded-lg border border-white/15 px-2 py-1 text-[11px] text-amber-300"
-                            >
-                              Revoke
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void runAction({
-                                  type: 'set_user_status',
-                                  userId: c.id,
-                                  status: c.status === 'active' ? 'suspended' : 'active',
-                                })
-                              }
-                              className="rounded-lg border border-white/15 px-2 py-1 text-[11px] text-zinc-200"
-                            >
-                              {c.status === 'active' ? 'Suspend' : 'Activate'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void runAction({ type: 'reconnect_bot', userId: c.id }, 'Reconnect queued.')}
-                              className="rounded-lg border border-white/15 px-2 py-1 text-[11px] text-[#00A3FF]"
-                            >
-                              Reconnect
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void runAction({ type: 'disconnect_bot', userId: c.id }, 'Bot disconnected.')}
-                              className="rounded-lg border border-red-900/60 px-2 py-1 text-[11px] text-red-400"
-                            >
-                              Disconnect
-                            </button>
-                            {c.role !== 'admin' && (
-                              confirmDeleteUser === c.id ? (
-                                <button
-                                  type="button"
-                                  onClick={() => void runAction({ type: 'delete_user', userId: c.id }, 'User deleted.')}
-                                  className="rounded-lg bg-red-600 px-2 py-1 text-[11px] font-semibold text-white"
-                                >
-                                  Confirm Delete
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteUser(c.id)}
-                                  className="rounded-lg border border-red-900/60 p-1 text-red-400 hover:bg-red-950/40"
-                                  aria-label="Delete user"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              )
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                        </Fragment>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
             </div>
           </section>
         )}
@@ -1957,51 +2270,57 @@ export default function AdminDashboard({
                     Payments verify and reconnect users automatically. Manual confirmation below is only for edge overrides.
                   </p>
                 </div>
-                <select
-                  value={paymentStatusFilter}
-                  onChange={(e) => setPaymentStatusFilter(e.target.value)}
-                  className="glass-input rounded-xl px-3 py-1.5 text-xs text-white"
-                >
-                  <option value="all">All Statuses</option>
-                  <option value="PENDING">PENDING</option>
-                  <option value="CONFIRMED">CONFIRMED</option>
-                  <option value="TIMEOUT">TIMEOUT</option>
-                </select>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(['all', 'CONFIRMED', 'PENDING', 'TIMEOUT'] as const).map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setPaymentStatusFilter(st)}
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                        paymentStatusFilter === st
+                          ? 'bg-[#00FF88] font-semibold text-black'
+                          : 'border border-white/10 bg-black/45 text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      {st === 'all' ? 'All' : st}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div className="mt-3 overflow-x-auto">
+              <div className="mt-3 overflow-x-auto rounded-xl border border-white/10 bg-black/40">
                 {filteredPayments.length === 0 ? (
-                  <p className="py-4 text-xs text-zinc-500">No payments matching filter.</p>
+                  <p className="p-4 text-xs text-zinc-500">No payments matching filter.</p>
                 ) : (
                   <table className="w-full text-left text-xs">
-                    <thead className="border-b border-white/10 text-zinc-500">
+                    <thead className="border-b border-white/10 bg-white/[0.02] text-[11px] text-zinc-400">
                       <tr>
-                        <th className="py-2 pr-4">Date</th>
-                        <th className="py-2 pr-4">Phone</th>
-                        <th className="py-2 pr-4">Receipt</th>
-                        <th className="py-2 pr-4 text-right">Amount</th>
-                        <th className="py-2 pr-4">Status</th>
-                        <th className="py-2 text-right">Manual Confirm</th>
+                        <th className="py-2 pr-3 pl-3">Date</th>
+                        <th className="px-2.5 py-2">Phone</th>
+                        <th className="px-2.5 py-2">Receipt</th>
+                        <th className="px-2.5 py-2 text-right">Amount</th>
+                        <th className="px-2.5 py-2">Status</th>
+                        <th className="py-2 pr-3 pl-2.5 text-right">Manual Confirm</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-white/5">
+                    <tbody className="divide-y divide-white/[0.06]">
                       {filteredPayments.map((p) => (
-                        <tr key={p.id}>
-                          <td className="py-2.5 pr-4 font-mono text-zinc-400">
+                        <tr key={p.id} className="hover:bg-white/[0.02]">
+                          <td className="py-1.5 pr-3 pl-3 font-mono text-[11px] tabular-nums text-zinc-400">
                             {new Date(p.createdAt).toLocaleDateString()}
                           </td>
-                          <td className="py-2.5 pr-4 font-mono text-zinc-200">{p.phone}</td>
-                          <td className="py-2.5 pr-4 font-mono text-zinc-300">{p.receiptNumber || '—'}</td>
-                          <td className="py-2.5 pr-4 text-right font-mono tabular-nums text-white">
+                          <td className="px-2.5 py-1.5 font-mono text-zinc-200">{p.phone}</td>
+                          <td className="px-2.5 py-1.5 font-mono text-zinc-300">{p.receiptNumber || '—'}</td>
+                          <td className="px-2.5 py-1.5 text-right font-mono tabular-nums text-white">
                             KES {p.amountKes.toLocaleString()}
                           </td>
                           <td
-                            className={`py-2.5 pr-4 font-mono font-semibold ${
+                            className={`px-2.5 py-1.5 font-mono text-[11px] font-semibold ${
                               p.status === 'CONFIRMED' ? 'text-[#00FF88]' : 'text-amber-300'
                             }`}
                           >
                             {p.status}
                           </td>
-                          <td className="py-2.5 text-right">
+                          <td className="py-1.5 pr-3 pl-2.5 text-right">
                             {p.status !== 'CONFIRMED' ? (
                               <div className="inline-flex items-center gap-1.5">
                                 <input
@@ -2010,12 +2329,12 @@ export default function AdminDashboard({
                                   onChange={(e) =>
                                     setReceiptInputs((prev) => ({ ...prev, [p.id]: e.target.value }))
                                   }
-                                  className="glass-input w-28 rounded-lg px-2 py-1 font-mono text-[11px] text-white"
+                                  className="glass-input h-6 w-28 rounded px-2 font-mono text-[11px] text-white"
                                 />
                                 <button
                                   type="button"
                                   onClick={() => void confirmPayment(p.id)}
-                                  className="rounded-lg bg-[#00FF88] px-2.5 py-1 text-[11px] font-semibold text-black"
+                                  className="h-6 rounded bg-[#00FF88] px-2 text-[11px] font-semibold text-black"
                                 >
                                   Confirm
                                 </button>
@@ -2043,9 +2362,9 @@ export default function AdminDashboard({
                   <Server className="h-4 w-4 text-[#00FF88]" /> WhatsApp Persistent Worker Engine
                 </h2>
                 <p className="mt-1 text-xs text-zinc-400">
-                  Only <code className="text-zinc-200">DATABASE_URL</code> is needed to boot. Encryption keys, signing
-                  secrets, and deployed <code className="text-zinc-200">/worker</code> URLs auto-register through your
-                  database; enter a URL below only if overriding manually.
+                  Your web app and persistent <code className="text-zinc-200">/worker</code> share the same Neon
+                  database. Set OpenRouter keys, Lipwa M-Pesa credentials, and the live worker URL right here in the
+                  Admin Console.
                 </p>
               </div>
 
@@ -2054,16 +2373,33 @@ export default function AdminDashboard({
                   <span className="text-zinc-400">Active Mode</span>
                   <span className="font-mono font-semibold text-[#00FF88]">
                     {(data.engineStatus?.mode || 'built-in').replace('_', ' ').toUpperCase()}
+                    {data.engineStatus?.workerVersion ? ` · v${data.engineStatus.workerVersion}` : ''}
                   </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-zinc-400">Ready For Linking</span>
-                  <span className="font-mono text-white">
+                  <span className="font-mono tabular-nums text-white">
                     {data.engineStatus?.ready
-                      ? `YES (${data.engineStatus.activeSockets ?? 0} active)`
+                      ? `YES (${data.engineStatus.connectedSessions ?? data.engineStatus.activeSockets ?? 0} connected)`
                       : 'WORKER URL REQUIRED'}
                   </span>
                 </div>
+                {data.engineStatus?.workerDatabase && (
+                  <div className="flex justify-between">
+                    <span className="text-zinc-400">Worker Database</span>
+                    <span className="font-mono text-[#00FF88]">
+                      {data.engineStatus.workerDatabase.toUpperCase()}
+                    </span>
+                  </div>
+                )}
+                {typeof data.engineStatus?.uptimeSec === 'number' && (
+                  <div className="flex justify-between">
+                    <span className="text-zinc-400">Worker Uptime</span>
+                    <span className="font-mono tabular-nums text-zinc-200">
+                      {Math.floor(data.engineStatus.uptimeSec / 3600)}h {Math.floor((data.engineStatus.uptimeSec % 3600) / 60)}m
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between">
                   <span className="text-zinc-400">Worker Heartbeat</span>
                   <span
@@ -2074,11 +2410,11 @@ export default function AdminDashboard({
                       : 'OFFLINE / STANDBY'}
                   </span>
                 </div>
-                {data.workerHeartbeat?.lastSeenAt && (
+                {(data.engineStatus?.lastSweepAt || data.workerHeartbeat?.lastSeenAt) && (
                   <div className="flex justify-between">
-                    <span className="text-zinc-400">Last Heartbeat</span>
-                    <span className="font-mono text-zinc-300">
-                      {new Date(data.workerHeartbeat.lastSeenAt).toLocaleTimeString()}
+                    <span className="text-zinc-400">Last Keepalive</span>
+                    <span className="font-mono tabular-nums text-zinc-300">
+                      {new Date(data.engineStatus?.lastSweepAt || data.workerHeartbeat?.lastSeenAt || '').toLocaleTimeString()}
                     </span>
                   </div>
                 )}
@@ -2086,7 +2422,7 @@ export default function AdminDashboard({
 
               <form onSubmit={saveWorkerConfig} className="space-y-3">
                 <label className="block text-xs text-zinc-400">
-                  Optional External Worker URL (Leave empty to use built-in engine)
+                  External WhatsApp Worker URL (Saved to shared database; leave empty for built-in)
                 </label>
                 <input
                   placeholder="https://your-worker.up.railway.app"
@@ -2113,35 +2449,104 @@ export default function AdminDashboard({
               </form>
             </section>
 
-            <section className="glass-card space-y-4 rounded-2xl p-6 lg:col-span-7">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+            <section className="glass-card space-y-3 rounded-2xl p-5 lg:col-span-7">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
                 <h2 className="font-display text-sm font-semibold text-white">Platform Audit Logs</h2>
                 <input
                   value={logSearch}
                   onChange={(e) => setLogSearch(e.target.value)}
                   placeholder="Filter actions..."
-                  className="glass-input rounded-xl px-3 py-1.5 text-xs text-white"
+                  className="glass-input h-8 rounded-lg px-3 text-xs text-white"
                 />
               </div>
-              <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1 text-xs">
+              <div className="max-h-[300px] divide-y divide-white/[0.06] overflow-y-auto pr-1 text-xs">
                 {filteredLogs.map((l) => (
-                  <div
-                    key={l.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/50 px-3.5 py-2.5"
-                  >
-                    <div>
-                      <p className="font-mono font-medium text-white">{l.action}</p>
-                      <p className="font-mono text-[11px] text-zinc-500">
+                  <div key={l.id} className="flex items-center justify-between gap-3 py-1.5">
+                    <div className="min-w-0">
+                      <span className="font-mono font-medium text-white">{l.action}</span>
+                      <span className="ml-2 font-mono text-[11px] text-zinc-500">
                         {l.targetType}
-                        {l.targetId ? ` · ${l.targetId}` : ''}
-                      </p>
+                        {l.targetId ? ` · ${l.targetId.slice(0, 12)}` : ''}
+                      </span>
                     </div>
-                    <span className="font-mono text-[11px] text-zinc-400">
+                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-400">
                       {new Date(l.createdAt).toLocaleString()}
                     </span>
                   </div>
                 ))}
               </div>
+            </section>
+
+            <section className="glass-card space-y-3 rounded-2xl p-5 lg:col-span-12">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+                <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-white">
+                  <ShieldCheck className="h-4 w-4 text-[#00A3FF]" /> Dynamic Worker Capabilities ({supportedCapabilitiesCount}/{resolvedCapabilities.length} Active)
+                </h2>
+                <span className="text-xs text-zinc-400">
+                  Auto-updates from worker /health capabilities (upgrade guide in WHATSAPPBOT_README.md §11–16)
+                </span>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {resolvedCapabilities.map((cap) => (
+                  <div
+                    key={cap.id}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-black/45 px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-white">{cap.feature}</p>
+                      <p className="truncate text-[11px] text-zinc-500">{cap.category}</p>
+                    </div>
+                    <span
+                      className={`shrink-0 font-mono text-[10px] font-semibold ${
+                        cap.support === 'SUPPORTED'
+                          ? 'text-[#00FF88]'
+                          : cap.support === 'PARTIALLY_SUPPORTED'
+                            ? 'text-[#00A3FF]'
+                            : 'text-zinc-500'
+                      }`}
+                    >
+                      {cap.support === 'SUPPORTED' ? 'ACTIVE' : cap.support === 'PARTIALLY_SUPPORTED' ? 'PARTIAL' : 'PENDING WORKER'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <section className="glass-card space-y-3 rounded-2xl p-5 lg:col-span-12">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+                <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-white">
+                  <AlertTriangle className="h-4 w-4 text-amber-300" /> Delivery Error Logs ({(data.failedMessages ?? []).length})
+                </h2>
+                <span className="text-xs text-zinc-400">
+                  Recent failed or retrying outbound WhatsApp deliveries (sanitized)
+                </span>
+              </div>
+              {(data.failedMessages ?? []).length === 0 ? (
+                <p className="py-3 text-xs text-zinc-500">No failed outbound deliveries recorded.</p>
+              ) : (
+                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {(data.failedMessages ?? []).map((fm) => (
+                    <div
+                      key={fm.id}
+                      className="rounded-xl border border-white/10 bg-black/50 p-3 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-semibold text-white">{fm.ownerLabel}</span>
+                        <span className="font-mono text-[10px] uppercase text-amber-300">
+                          {fm.status} · {fm.retryCount} retries
+                        </span>
+                      </div>
+                      <p className="mt-1 font-mono text-[11px] text-zinc-400">
+                        Target: {fm.remoteJid.replace(/@.+$/, '')}
+                      </p>
+                      {fm.lastError && <p className="mt-1 line-clamp-2 text-red-400">{fm.lastError}</p>}
+                      <p className="mt-1 font-mono text-[10px] tabular-nums text-zinc-500">
+                        {new Date(fm.createdAt).toLocaleString()}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
             </section>
           </div>
         )}

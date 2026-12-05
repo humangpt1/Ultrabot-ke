@@ -7,6 +7,7 @@ import {
   Cloud,
   CreditCard,
   ExternalLink,
+  FileText,
   LogOut,
   MessageCircle,
   MessageSquare,
@@ -17,8 +18,10 @@ import {
   Search,
   Send,
   ShieldCheck,
+  Sliders,
   SlidersHorizontal,
   Sparkles,
+  Users,
 } from 'lucide-react';
 import {
   computeBotCompletion,
@@ -345,12 +348,15 @@ export default function CustomerDashboard({
 
   // Messages & live inbox state
   const [msgFilter, setMsgFilter] = useState<'all' | 'inbound' | 'outbound'>('all');
+  const [threadScope, setThreadScope] = useState<'all' | 'contacts' | 'groups'>('all');
   const [msgQuery, setMsgQuery] = useState('');
   const [msgViewMode, setMsgViewMode] = useState<'threads' | 'table'>('threads');
   const [selectedContact, setSelectedContact] = useState<string>('');
   const [newRecipient, setNewRecipient] = useState<string>('');
   const [replyText, setReplyText] = useState<string>('');
   const [sendingMsg, setSendingMsg] = useState(false);
+  const [summarizingJid, setSummarizingJid] = useState<string | null>(null);
+  const [showContactRules, setShowContactRules] = useState(false);
   const [msgError, setMsgError] = useState('');
   const [waStatus, setWaStatus] = useState<string>('disconnected');
 
@@ -952,6 +958,37 @@ export default function CustomerDashboard({
     }
   }
 
+  async function summarizeConversation(jid: string, label: string) {
+    if (!jid || jid === '__new__') return;
+    setSummarizingJid(jid);
+    setMsgError('');
+    try {
+      const res = await apiFetch<{
+        summary: string;
+        updatedAt: string;
+        messageCount: number;
+      }>('/api/messages/summarize', {
+        method: 'POST',
+        body: JSON.stringify({ remoteJid: jid, contactLabel: label }),
+      });
+      setPersonalityStudio((prev) => ({
+        ...prev,
+        conversationSummaries: {
+          ...prev.conversationSummaries,
+          [jid]: {
+            summary: res.summary,
+            updatedAt: res.updatedAt,
+            messageCount: res.messageCount,
+          },
+        },
+      }));
+    } catch (err) {
+      setMsgError(err instanceof Error ? err.message : 'Unable to summarize chat');
+    } finally {
+      setSummarizingJid(null);
+    }
+  }
+
   if (loadingWorkspace) {
     return (
       <NeonBootLoader
@@ -1014,9 +1051,14 @@ export default function CustomerDashboard({
     const list = [...map.values()].sort((a, b) =>
       b.lastMessage.createdAt.localeCompare(a.lastMessage.createdAt)
     );
-    if (!msgQuery.trim()) return list;
+    const scoped = list.filter((t) => {
+      if (threadScope === 'contacts') return !t.isGroup;
+      if (threadScope === 'groups') return t.isGroup;
+      return true;
+    });
+    if (!msgQuery.trim()) return scoped;
     const q = msgQuery.toLowerCase();
-    return list.filter(
+    return scoped.filter(
       (t) =>
         t.label.toLowerCase().includes(q) ||
         t.remoteJid.toLowerCase().includes(q) ||
@@ -1026,6 +1068,15 @@ export default function CustomerDashboard({
 
   const activeThreadContact =
     selectedContact || conversationThreads[0]?.remoteJid || '__new__';
+  const activeThreadInfo = formatContactLabel(activeThreadContact);
+  const activeThreadSummary =
+    activeThreadContact !== '__new__' ? personalityStudio.conversationSummaries[activeThreadContact] : undefined;
+  const activeContactRule =
+    activeThreadContact !== '__new__' ? personalityStudio.contactOverrides[activeThreadContact] : undefined;
+  const activeGroupRule =
+    activeThreadContact !== '__new__' && activeThreadInfo.isGroup
+      ? personalityStudio.groupInstructions[activeThreadContact]
+      : undefined;
 
   const activeThreadMessages = recentMessages
     .filter((m) => m.remoteJid === activeThreadContact)
@@ -1214,6 +1265,55 @@ export default function CustomerDashboard({
         </header>
 
         <main className="mx-auto max-w-5xl space-y-6 p-3.5 pb-28 sm:p-6 lg:pb-12">
+          {/* Compact Workspace Overview Strip */}
+          <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <button
+              type="button"
+              onClick={() => setTab('whatsapp')}
+              className="glass-card rounded-xl p-3 text-left transition-colors hover:border-[#00FF88]/40"
+            >
+              <p className="text-[11px] text-zinc-400">WhatsApp Link</p>
+              <p
+                className={`mt-1 truncate font-mono text-xs font-semibold uppercase ${
+                  waStatus === 'connected' ? 'text-[#00FF88]' : 'text-amber-300'
+                }`}
+              >
+                {waStatus.replace(/_/g, ' ')}
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('ai')}
+              className="glass-card rounded-xl p-3 text-left transition-colors hover:border-[#00FF88]/40"
+            >
+              <p className="text-[11px] text-zinc-400">Bot Readiness</p>
+              <p className="mt-1 font-mono text-xs font-semibold tabular-nums text-[#00FF88]">
+                {botCompletion.percent}% · {botName}
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('activity')}
+              className="glass-card rounded-xl p-3 text-left transition-colors hover:border-[#00A3FF]/40"
+            >
+              <p className="text-[11px] text-zinc-400">Synced Messages</p>
+              <p className="mt-1 font-mono text-xs font-semibold tabular-nums text-[#00A3FF]">
+                {recentMessages.length} msgs
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('train')}
+              className="glass-card rounded-xl p-3 text-left transition-colors hover:border-[#00FF88]/40"
+            >
+              <p className="text-[11px] text-zinc-400">Memory &amp; Docs</p>
+              <p className="mt-1 font-mono text-xs font-semibold tabular-nums text-white">
+                {knowledgeDocs.filter((d) => d.status === 'ready').length} docs ·{' '}
+                {Object.values(personalityStudio.trainingNotes).reduce((s, arr) => s + arr.length, 0)} notes
+              </p>
+            </button>
+          </section>
+
           {tab === 'whatsapp' && (
             <div className="space-y-6">
               <WhatsAppConnectCard
@@ -1877,10 +1977,33 @@ export default function CustomerDashboard({
                       </button>
                     </div>
 
+                    <div className="flex flex-wrap gap-1 text-[11px]">
+                      {(
+                        [
+                          { id: 'all', label: 'All' },
+                          { id: 'contacts', label: 'Contacts' },
+                          { id: 'groups', label: 'Groups' },
+                        ] as const
+                      ).map((sc) => (
+                        <button
+                          key={sc.id}
+                          type="button"
+                          onClick={() => setThreadScope(sc.id)}
+                          className={`rounded-lg px-2.5 py-1 font-medium transition-colors ${
+                            threadScope === sc.id
+                              ? 'bg-[#00FF88] font-semibold text-black'
+                              : 'border border-white/10 bg-black/40 text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          {sc.label}
+                        </button>
+                      ))}
+                    </div>
+
                     <div className="max-h-[220px] space-y-2 overflow-y-auto pr-1 lg:max-h-[440px]">
                       {conversationThreads.length === 0 ? (
                         <div className="rounded-xl border border-white/10 bg-black/40 p-5 text-center text-sm text-zinc-400">
-                          <p>No conversations yet.</p>
+                          <p>No conversations matching filter.</p>
                           {waStatus !== 'connected' && (
                             <button
                               type="button"
@@ -1909,7 +2032,14 @@ export default function CustomerDashboard({
                               }`}
                             >
                               <div className="flex items-center justify-between gap-2">
-                                <span className="truncate font-mono font-semibold text-white">{t.label}</span>
+                                <span className="flex min-w-0 items-center gap-1.5 truncate font-mono font-semibold text-white">
+                                  {t.isGroup && <Users className="h-3.5 w-3.5 shrink-0 text-[#00A3FF]" />}
+                                  <span className="truncate">
+                                    {personalityStudio.contactOverrides[t.remoteJid]?.label ||
+                                      personalityStudio.groupInstructions[t.remoteJid]?.groupName ||
+                                      t.label}
+                                  </span>
+                                </span>
                                 <span className="shrink-0 font-mono text-xs text-zinc-400">{t.count}</span>
                               </div>
                               <p className="mt-1 truncate text-xs text-zinc-400">
@@ -1935,14 +2065,208 @@ export default function CustomerDashboard({
                           className="glass-input w-full rounded-xl px-3.5 py-2.5 font-mono text-sm text-white"
                         />
                       ) : (
-                        <div>
-                          <p className="font-mono text-base font-semibold text-white">
-                            {formatContactLabel(activeThreadContact).label}
-                          </p>
-                          <p className="font-mono text-xs text-zinc-500">{activeThreadContact}</p>
-                        </div>
+                        <>
+                          <div>
+                            <p className="font-mono text-base font-semibold text-white">
+                              {activeContactRule?.label || activeGroupRule?.groupName || activeThreadInfo.label}
+                            </p>
+                            <p className="font-mono text-xs text-zinc-500">
+                              {activeThreadContact}
+                              {activeThreadInfo.isGroup ? ' · WhatsApp Group' : ' · Direct Contact'}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={summarizingJid === activeThreadContact || activeThreadMessages.length === 0}
+                              onClick={() =>
+                                void summarizeConversation(activeThreadContact, activeThreadInfo.label)
+                              }
+                              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#00A3FF]/40 bg-[#00A3FF]/10 px-2.5 py-1 text-xs font-semibold text-[#00A3FF] hover:bg-[#00A3FF]/20 disabled:opacity-45"
+                            >
+                              <FileText className="h-3.5 w-3.5" />
+                              {summarizingJid === activeThreadContact ? 'Summarizing...' : 'Summarize Chat'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setShowContactRules((v) => !v)}
+                              className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                                showContactRules
+                                  ? 'border-[#00FF88] bg-[#00FF88]/15 text-[#00FF88]'
+                                  : 'border-white/15 bg-black/40 text-zinc-300 hover:border-[#00FF88]/50'
+                              }`}
+                            >
+                              <Sliders className="h-3.5 w-3.5" />
+                              {activeThreadInfo.isGroup ? 'Group Rules' : 'Contact Rules'}
+                            </button>
+                          </div>
+                        </>
                       )}
                     </div>
+
+                    {showContactRules && activeThreadContact !== '__new__' && (
+                      <div className="mt-3 space-y-2.5 rounded-xl border border-[#00FF88]/30 bg-black/65 p-3.5 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold text-[#00FF88]">
+                            {activeThreadInfo.isGroup ? 'Group-Specific AI Rules' : 'Contact-Specific AI Personality'}
+                          </span>
+                          <label className="flex cursor-pointer items-center gap-1.5 text-zinc-300">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(activeContactRule?.paused)}
+                              onChange={(e) =>
+                                setPersonalityStudio((prev) => ({
+                                  ...prev,
+                                  contactOverrides: {
+                                    ...prev.contactOverrides,
+                                    [activeThreadContact]: {
+                                      ...prev.contactOverrides[activeThreadContact],
+                                      paused: e.target.checked,
+                                    },
+                                  },
+                                }))
+                              }
+                              className="accent-[#00FF88]"
+                            />
+                            Pause Auto-Replies for this chat
+                          </label>
+                        </div>
+
+                        <div className="grid gap-2.5 sm:grid-cols-2">
+                          <input
+                            value={
+                              activeThreadInfo.isGroup
+                                ? activeGroupRule?.groupName || ''
+                                : activeContactRule?.label || ''
+                            }
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (activeThreadInfo.isGroup) {
+                                setPersonalityStudio((prev) => ({
+                                  ...prev,
+                                  groupInstructions: {
+                                    ...prev.groupInstructions,
+                                    [activeThreadContact]: {
+                                      ...prev.groupInstructions[activeThreadContact],
+                                      groupName: val,
+                                    },
+                                  },
+                                }));
+                              } else {
+                                setPersonalityStudio((prev) => ({
+                                  ...prev,
+                                  contactOverrides: {
+                                    ...prev.contactOverrides,
+                                    [activeThreadContact]: {
+                                      ...prev.contactOverrides[activeThreadContact],
+                                      label: val,
+                                    },
+                                  },
+                                }));
+                              }
+                            }}
+                            placeholder={activeThreadInfo.isGroup ? 'Group display name' : 'Contact name / label'}
+                            className="glass-input rounded-lg px-3 py-1.5 text-xs text-white"
+                          />
+                          {!activeThreadInfo.isGroup ? (
+                            <select
+                              value={activeContactRule?.tone || ''}
+                              onChange={(e) =>
+                                setPersonalityStudio((prev) => ({
+                                  ...prev,
+                                  contactOverrides: {
+                                    ...prev.contactOverrides,
+                                    [activeThreadContact]: {
+                                      ...prev.contactOverrides[activeThreadContact],
+                                      tone: e.target.value,
+                                    },
+                                  },
+                                }))
+                              }
+                              className="glass-input rounded-lg px-3 py-1.5 text-xs text-white"
+                            >
+                              <option value="">Default Bot Tone</option>
+                              <option value="friendly">Friendly &amp; Warm</option>
+                              <option value="professional">Formal &amp; Executive</option>
+                              <option value="concise">Ultra-Short &amp; Direct</option>
+                              <option value="sales">Sales Closer</option>
+                            </select>
+                          ) : (
+                            <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-white/10 px-3 py-1.5 text-zinc-200">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(activeGroupRule?.onlyWhenMentioned)}
+                                onChange={(e) =>
+                                  setPersonalityStudio((prev) => ({
+                                    ...prev,
+                                    groupInstructions: {
+                                      ...prev.groupInstructions,
+                                      [activeThreadContact]: {
+                                        ...prev.groupInstructions[activeThreadContact],
+                                        onlyWhenMentioned: e.target.checked,
+                                      },
+                                    },
+                                  }))
+                                }
+                                className="accent-[#00FF88]"
+                              />
+                              Reply only when bot is mentioned
+                            </label>
+                          )}
+                        </div>
+
+                        <textarea
+                          rows={2}
+                          value={
+                            activeThreadInfo.isGroup
+                              ? activeGroupRule?.instructions || ''
+                              : activeContactRule?.customPrompt || ''
+                          }
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (activeThreadInfo.isGroup) {
+                              setPersonalityStudio((prev) => ({
+                                ...prev,
+                                groupInstructions: {
+                                  ...prev.groupInstructions,
+                                  [activeThreadContact]: {
+                                    ...prev.groupInstructions[activeThreadContact],
+                                    instructions: val,
+                                  },
+                                },
+                              }));
+                            } else {
+                              setPersonalityStudio((prev) => ({
+                                ...prev,
+                                contactOverrides: {
+                                  ...prev.contactOverrides,
+                                  [activeThreadContact]: {
+                                    ...prev.contactOverrides[activeThreadContact],
+                                    customPrompt: val,
+                                  },
+                                },
+                              }));
+                            }
+                          }}
+                          placeholder="Custom instructions for this specific contact or group (autosaves in 2s)..."
+                          className="glass-input w-full rounded-lg p-2.5 text-xs text-white"
+                        />
+                      </div>
+                    )}
+
+                    {activeThreadSummary && (
+                      <div className="mt-3 rounded-xl border border-[#00A3FF]/35 bg-[#00A3FF]/10 p-3 text-xs">
+                        <div className="flex items-center justify-between gap-2 text-[#00A3FF]">
+                          <span className="font-semibold">Saved Conversation Summary</span>
+                          <span className="font-mono text-[10px]">
+                            {new Date(activeThreadSummary.updatedAt).toLocaleString()}
+                          </span>
+                        </div>
+                        <p className="mt-1 whitespace-pre-wrap leading-relaxed text-zinc-200">
+                          {activeThreadSummary.summary}
+                        </p>
+                      </div>
+                    )}
 
                     <div className="my-4 max-h-[340px] min-h-[210px] space-y-3 overflow-y-auto pr-1 text-sm">
                       {activeThreadContact === '__new__' ? (
@@ -2148,6 +2472,50 @@ export default function CustomerDashboard({
                       </div>
                     );
                   })}
+                </div>
+              </section>
+
+              <section className="glass-card rounded-2xl p-6">
+                <h3 className="border-b border-white/10 pb-3 text-sm font-semibold text-white">
+                  Account Settings &amp; Usage Summary
+                </h3>
+                <div className="mt-4 grid gap-4 text-xs sm:grid-cols-2 lg:grid-cols-4">
+                  <div className="rounded-xl border border-white/10 bg-black/45 p-3.5">
+                    <p className="text-zinc-400">Account Profile</p>
+                    <p className="mt-1 font-semibold text-white">{user.fullName}</p>
+                    <p className="mt-0.5 font-mono text-zinc-400">
+                      {user.phone ? `+${user.phone}` : user.email || 'Active Account'}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-white/10 bg-black/45 p-3.5">
+                    <p className="text-zinc-400">Message Volume</p>
+                    <p className="mt-1 font-mono text-base font-semibold text-[#00FF88]">
+                      {recentMessages.length} synced
+                    </p>
+                    <p className="mt-0.5 font-mono text-zinc-400">
+                      {recentMessages.filter((m) => m.direction === 'inbound').length} inbound ·{' '}
+                      {recentMessages.filter((m) => m.direction === 'outbound').length} outbound
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-white/10 bg-black/45 p-3.5">
+                    <p className="text-zinc-400">Long-Term Memory</p>
+                    <p className="mt-1 font-mono text-base font-semibold text-[#00A3FF]">
+                      {knowledgeDocs.filter((d) => d.status === 'ready').length} docs
+                    </p>
+                    <p className="mt-0.5 font-mono text-zinc-400">
+                      {Object.keys(personalityStudio.conversationSummaries).length} chat summaries ·{' '}
+                      {Object.keys(personalityStudio.contactOverrides).length} contact rules
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-white/10 bg-black/45 p-3.5">
+                    <p className="text-zinc-400">Subscription Status</p>
+                    <p className="mt-1 font-mono text-base font-semibold text-[#00FF88]">
+                      {subStatus === 'pending_trial' ? 'FREE ACTIVE' : subStatus.replace(/_/g, ' ').toUpperCase()}
+                    </p>
+                    <p className="mt-0.5 font-mono text-zinc-400">
+                      {subEnd ? `Renews ${new Date(subEnd).toLocaleDateString()}` : 'Always-On Trial/Free Tier'}
+                    </p>
+                  </div>
                 </div>
               </section>
 

@@ -27,14 +27,34 @@ export async function isWorkerConfigured(): Promise<boolean> {
   return isExternalWorkerReachable(remoteUrl);
 }
 
-export async function getWhatsAppEngineMode(): Promise<{
+type EngineStatusResult = {
   ready: boolean;
   mode: WhatsAppEngineMode;
   remoteUrl: string;
   activeSockets: number;
+  connectedSessions?: number;
+  workerDatabase?: string;
+  workerVersion?: string | null;
+  capabilities?: Record<string, boolean>;
+  uptimeSec?: number;
+  lastSweepAt?: string | null;
   lastHeartbeatAt: string | null;
-}> {
+};
+
+let cachedEngineStatus: { at: number; url: string; data: EngineStatusResult } | null = null;
+const ENGINE_STATUS_CACHE_MS = 4000;
+
+export async function getWhatsAppEngineMode(options?: { bypassCache?: boolean }): Promise<EngineStatusResult> {
   const [remoteUrl, heartbeat] = await Promise.all([store.getWorkerUrl(), store.getWorkerHeartbeat()]);
+
+  if (
+    !options?.bypassCache &&
+    cachedEngineStatus &&
+    cachedEngineStatus.url === remoteUrl &&
+    Date.now() - cachedEngineStatus.at < ENGINE_STATUS_CACHE_MS
+  ) {
+    return cachedEngineStatus.data;
+  }
 
   if (remoteUrl) {
     try {
@@ -42,16 +62,38 @@ export async function getWhatsAppEngineMode(): Promise<{
         signal: AbortSignal.timeout(3500),
       });
       if (health.ok) {
-        const json = (await health.json().catch(() => ({}))) as { activeSessions?: number };
+        const json = (await health.json().catch(() => ({}))) as {
+          version?: string;
+          capabilities?: Record<string, unknown>;
+          activeSessions?: number;
+          connectedSessions?: number;
+          database?: string;
+          uptimeSec?: number;
+          keepAlive?: { lastSweep?: { checkedAt?: string } };
+        };
+        const normalizedCaps: Record<string, boolean> = {};
+        if (json.capabilities && typeof json.capabilities === 'object') {
+          for (const [k, v] of Object.entries(json.capabilities)) {
+            if (typeof v === 'boolean') normalizedCaps[k] = v;
+          }
+        }
         const activeSockets =
           typeof json.activeSessions === 'number' ? json.activeSessions : heartbeat.activeSessions;
-        return {
+        const result: EngineStatusResult = {
           ready: true,
           mode: 'external',
           remoteUrl,
           activeSockets,
+          connectedSessions: typeof json.connectedSessions === 'number' ? json.connectedSessions : activeSockets,
+          workerDatabase: typeof json.database === 'string' ? json.database : undefined,
+          workerVersion: typeof json.version === 'string' ? json.version : null,
+          capabilities: normalizedCaps,
+          uptimeSec: typeof json.uptimeSec === 'number' ? json.uptimeSec : undefined,
+          lastSweepAt: json.keepAlive?.lastSweep?.checkedAt ?? null,
           lastHeartbeatAt: heartbeat.lastSeenAt,
         };
+        cachedEngineStatus = { at: Date.now(), url: remoteUrl, data: result };
+        return result;
       }
     } catch {
       // remote HTTP health check failed; check DB heartbeat below
@@ -118,7 +160,9 @@ async function dispatchViaWorkerQueue<T>(path: string, payload: Record<string, u
             ? 'WA_PAUSE'
             : path === '/internal/whatsapp/send'
               ? 'WA_SEND_MESSAGE'
-              : null;
+              : path === '/internal/whatsapp/action'
+                ? 'WA_ACTION'
+                : null;
   if (!jobType) throw new Error('Unknown WhatsApp operation');
 
   const jobId = await store.enqueueWorkerJob(jobType, payload);

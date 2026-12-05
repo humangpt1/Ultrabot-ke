@@ -342,3 +342,183 @@ SELECT direction, remote_jid, LEFT(content, 80) AS preview, created_at FROM bot_
 -- 4. Confirm worker job queue isn't backed up
 SELECT type, status, last_error, created_at FROM worker_jobs ORDER BY created_at DESC LIMIT 20;
 ```
+
+---
+
+## 11. State-of-the-Art Worker Upgrade Blueprint (Full WhatsApp Feature Suite)
+
+The main application (`server/` + `src/`) **dynamically negotiates capabilities** with your external worker by reading `capabilities` and `version` from `GET /health`. As soon as you deploy any capability flag below in the worker, the main app's Capability Registry and UI controls unlock automatically—with zero database schema migrations or main-app downtime.
+
+> **Protected Core Contract:** Never break or remove existing endpoints (`/health`, `/internal/whatsapp/connect`, `/internal/whatsapp/reconnect`, `/internal/whatsapp/pause`, `/internal/whatsapp/send`, `/internal/whatsapp/disconnect`), HMAC verification (`x-worker-timestamp`, `x-worker-signature`), `bot_connections`, `whatsapp_auth_keys`, `bot_personalities`, `ai_providers`, `lipwa_config`, `payments`, or `subscriptions`.
+
+### 11.1 Dynamic Capability Advertisement on `GET /health`
+
+Update `GET /health` in `worker/src/index.ts` to advertise `version` and a `capabilities` boolean map alongside the existing fields:
+
+```json
+{
+  "ok": true,
+  "service": "ultimate-bot-worker",
+  "version": "2.0.0",
+  "alwaysOnline": true,
+  "activeSessions": 12,
+  "connectedSessions": 11,
+  "uptimeSec": 8420,
+  "capabilities": {
+    "quotedReplies": true,
+    "forwarding": true,
+    "reactions": true,
+    "editMessage": true,
+    "deleteMessage": true,
+    "readReceipts": true,
+    "mentions": true,
+    "pinnedMessages": true,
+    "disappearingMessages": true,
+    "imageVision": true,
+    "videoUnderstanding": true,
+    "voiceTranscription": true,
+    "audioReply": true,
+    "mediaSend": true,
+    "stickersGifs": true,
+    "contactCards": true,
+    "locationMessages": true,
+    "groupMetadata": true,
+    "groupEvents": true,
+    "statusDetection": true,
+    "statusPublish": true,
+    "presenceIndicators": true,
+    "callEvents": true,
+    "polls": true,
+    "interactiveMessages": false,
+    "channels": false
+  }
+}
+```
+
+### 11.2 Main App JSONB Rule Sync (`bot_personalities.personality_studio`)
+
+The main app already persists per-contact, per-group, and automation rules inside `bot_personalities.personality_studio` (JSONB). Update the worker's `generateClientAiReply` to read `personality_studio` on every incoming message:
+
+```ts
+interface WorkerStudioRules {
+  contactOverrides?: Record<string, { label?: string; customPrompt?: string; tone?: string; paused?: boolean }>;
+  groupInstructions?: Record<string, { groupName?: string; instructions?: string; autoReply?: boolean; onlyWhenMentioned?: boolean }>;
+  conversationSummaries?: Record<string, { summary: string; updatedAt: string }>;
+  automationRules?: {
+    quietHoursEnabled?: boolean;
+    quietStart?: string; // "22:00"
+    quietEnd?: string;   // "07:00"
+    ignoreNumbers?: string[];
+  };
+}
+```
+
+Apply these checks **after saving the inbound message** to `bot_messages`, before calling AI:
+1. **Ignored Numbers:** Strip non-digits from `remoteJid` (`split('@')[0]`) and abort auto-reply if matched in `automationRules.ignoreNumbers`.
+2. **Quiet Hours:** When `automationRules.quietHoursEnabled` is `true`, check current `HH:MM` against `[quietStart, quietEnd]` (supporting overnight spans where `quietStart > quietEnd`). Skip AI reply during quiet hours.
+3. **Contact Pause / Override:** If `contactOverrides[remoteJid]?.paused === true`, skip AI reply. Otherwise inject `customPrompt` and `tone` into the system prompt.
+4. **Group Rules & `@mention` Gate:** For `@g.us`:
+   - If `groupInstructions[remoteJid]?.autoReply === false`, skip reply.
+   - If `groupInstructions[remoteJid]?.onlyWhenMentioned === true`, verify either `contextInfo.mentionedJid` contains `sock.user.id` / `sock.user.lid` OR the message text contains `@${botName}`.
+   - Inject `groupInstructions[remoteJid]?.instructions` and `conversationSummaries[remoteJid]?.summary` into the system prompt.
+
+---
+
+## 12. Upgraded Worker HTTP Endpoints & Baileys Recipes
+
+All new `POST /internal/whatsapp/*` endpoints MUST enforce the exact same **HMAC-SHA256 verification** (`verifyHmac`), `verifyOwnership(userId, sessionId)`, and `users.status === 'active'` check.
+
+| Endpoint | Request Payload | Baileys Implementation Notes | Capability Flag |
+|---|---|---|---|
+| `POST /internal/whatsapp/send` *(enhanced)* | `{ userId, sessionId, to, text, waMessageId?, quotedMessageId?, mentions?, forwardFromJid?, forwardMessageId? }` | Support optional `quoted` key (`{ key: { remoteJid: to, id: quotedMessageId } }`), `{ text, mentions }`, or `{ forward }` when `forwardMessageId` is stored. | `quotedReplies`, `mentions`, `forwarding` |
+| `POST /internal/whatsapp/action` *(unified rich action)* | `{ userId, sessionId, remoteJid, action, payload }` | Dispatches `react`, `edit`, `delete`, `pin`, `unpin`, `ephemeral`, `read`, `presence`, `poll`, `location`, `contact` using the handlers below. | Matching capability flag |
+| `POST /internal/whatsapp/react` | `{ userId, sessionId, remoteJid, targetMessageId, emoji, fromMe? }` | `await sock.sendMessage(remoteJid, { react: { text: emoji, key: { remoteJid, id: targetMessageId, fromMe: Boolean(fromMe) } } })`. | `reactions` |
+| `POST /internal/whatsapp/edit` | `{ userId, sessionId, remoteJid, targetMessageId, newText }` | `await sock.sendMessage(remoteJid, { text: newText, edit: { remoteJid, id: targetMessageId, fromMe: true } })` + update `bot_messages.content`. | `editMessage` |
+| `POST /internal/whatsapp/delete` | `{ userId, sessionId, remoteJid, targetMessageId, fromMe? }` | `await sock.sendMessage(remoteJid, { delete: { remoteJid, id: targetMessageId, fromMe: Boolean(fromMe ?? true) } })`. | `deleteMessage` |
+| `POST /internal/whatsapp/pin` | `{ userId, sessionId, remoteJid, targetMessageId, pin: boolean, durationSec?: number }` | `await sock.sendMessage(remoteJid, { pin: { type: pin ? 1 : 0, time: durationSec ?? 86400, key: { remoteJid, id: targetMessageId } } })`. | `pinnedMessages` |
+| `POST /internal/whatsapp/ephemeral` | `{ userId, sessionId, remoteJid, expirationSec: 0 \| 86400 \| 604800 \| 7776000 }` | `await sock.sendMessage(remoteJid, { disappearingMessagesInChat: expirationSec || false })`. | `disappearingMessages` |
+| `POST /internal/whatsapp/read` | `{ userId, sessionId, remoteJid, messageIds: string[] }` | `await sock.readMessages(messageIds.map((id) => ({ remoteJid, id, fromMe: false })))`. | `readReceipts` |
+| `POST /internal/whatsapp/presence` | `{ userId, sessionId, remoteJid, state: "composing" \| "recording" \| "paused" \| "available" }` | `await sock.sendPresenceUpdate(state, remoteJid)`. Call `composing` before AI generation and `paused` after send! | `presenceIndicators` |
+| `POST /internal/whatsapp/poll` | `{ userId, sessionId, remoteJid, name, values: string[], selectableCount?: number }` | `await sock.sendMessage(remoteJid, { poll: { name, values: values.slice(0, 12), selectableCount: selectableCount ?? 1 } })`. | `polls` |
+| `POST /internal/whatsapp/send-media` | `{ userId, sessionId, remoteJid, mediaType: "image" \| "video" \| "audio" \| "document" \| "sticker", urlOrBase64, mimeType?, fileName?, caption?, ptt? }` | Validate remote URLs against SSRF before download; limit payload size (e.g. `<= 16MB`); call `sock.sendMessage(remoteJid, { [mediaType]: buffer, caption, mimetype, fileName, ptt: Boolean(ptt) })`. | `mediaSend`, `audioReply`, `stickersGifs` |
+| `POST /internal/whatsapp/send-location` | `{ userId, sessionId, remoteJid, latitude, longitude, name?, address? }` | `await sock.sendMessage(remoteJid, { location: { degreesLatitude: latitude, degreesLongitude: longitude, name, address } })`. | `locationMessages` |
+| `POST /internal/whatsapp/send-contact` | `{ userId, sessionId, remoteJid, displayName, phone }` | Build RFC vCard 3.0 string and send `{ contacts: { displayName, contacts: [{ vcard }] } }`. | `contactCards` |
+| `POST /internal/whatsapp/status` | `{ userId, sessionId, text?, imageBase64OrUrl?, caption?, backgroundColor? }` | Send to `'status@broadcast'` with `{ statusJidList }` resolved from recent contacts (`bot_messages` distinct `@s.whatsapp.net` JIDs). | `statusPublish` |
+| `POST /internal/whatsapp/group/metadata` | `{ userId, sessionId, groupJid }` | Fetch `const meta = await sock.groupMetadata(groupJid)` and return `{ subject, desc, owner, participants: meta.participants.length, size: meta.size }`. | `groupMetadata` |
+
+### 12.1 PostgreSQL `worker_jobs` Queue Parity (Optional Fallback)
+Add handlers in `worker/src/jobs.ts` for any action queued when direct HTTPS is temporarily unreachable:
+- `WA_ACTION`: `{ userId, sessionId, remoteJid, action, payload }` (routes directly to the corresponding session manager method above).
+- `WA_SEND_MEDIA`: `{ userId, sessionId, remoteJid, mediaType, urlOrBase64, caption?, fileName?, ptt? }`.
+- `WA_PUBLISH_STATUS`: `{ userId, sessionId, text?, imageBase64OrUrl?, caption? }`.
+
+---
+
+## 13. Live Media, Vision, Voice & Document Pipeline (`messages.upsert`)
+
+Upgrade `extractIncomingMessage` and `handleIncomingMessage` in `worker/src/session-manager.ts` so incoming multimedia becomes genuine AI context:
+
+1. **Presence Feedback Loop:** Immediately upon starting AI reply work for a 1:1 chat, send `sock.sendPresenceUpdate('composing', remoteJid)` (and `'paused'` in `finally`).
+2. **Quoted Reply Context Extraction:** Read `msg.extendedTextMessage?.contextInfo?.quotedMessage` and `stanzaId`. Pass `[Quoted previous message from ${participant}: "${quotedText}"]` to the AI router so multi-turn WhatsApp replies stay laser-accurate.
+3. **Images & Stickers (`imageMessage`, `stickerMessage`):**
+   - Use `const buffer = await downloadMediaMessage(m, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage })`.
+   - Enforce size limit (`<= 6MB`).
+   - Send base64 `data:${mime};base64,...` image_url part to a vision-capable OpenRouter/Gemini model (`google/gemini-2.5-flash` or `openai/gpt-4o-mini`), combining `imageMessage.caption` + user prompt.
+4. **Voice Notes & Audio (`audioMessage`):**
+   - Download OGG/Opus buffer (`downloadMediaMessage`).
+   - Transcribe using Groq Whisper (`https://api.groq.com/openai/v1/audio/transcriptions` with `whisper-large-v3-turbo`) or Gemini audio (`GEMINI_API_KEY`).
+   - Save `[Voice note transcript]: "${transcript}"` to `bot_messages` so it appears readable in the dashboard inbox, then pass `transcript` into `generateClientAiReply`.
+   - *(Optional Audio Reply)*: If user asks for a voice note or `audioReply` mode is enabled, synthesize TTS MP3/OGG and send `{ audio: buffer, mimetype: 'audio/ogg; codecs=opus', ptt: true }`.
+5. **PDF & Document Analysis (`documentMessage`):**
+   - For `.pdf` (`unpdf`), `.txt`, `.md`, `.csv`, `.json`, `.ts`, `.js`, `.py` (`<= 8MB`), extract text buffer (cap at `10,000` chars) and prepend `[Attached WhatsApp document "${fileName}"]: ...` (marked untrusted data) to the prompt.
+6. **Videos (`videoMessage`):**
+   - Extract `caption` + duration/mimetype metadata; for short clips (`<= 10MB`), pass to Gemini multimodal or describe caption context cleanly.
+7. **Locations & Contact Cards (`locationMessage`, `contactMessage`, `contactsArrayMessage`):**
+   - Format coordinates (`lat, lng`, `name`, `address`, Google Maps URL) or vCard names/numbers into readable text stored in `bot_messages` and passed to the AI prompt.
+8. **Edited & Reaction Events (`messages.update`, `messages.reaction`):**
+   - Capture `messages.reaction` (`reaction.text`, `reaction.key.id`) and log or update `bot_connections.last_activity_at`.
+
+---
+
+## 14. Groups, Status Broadcasts, Calls & Channels
+
+### 14.1 Group Events & Summaries
+- Listen to `sock.ev.on('groups.upsert', ...)` and `sock.ev.on('group-participants.update', ...)`:
+  - Cache group `subject`, `desc`, and `participants` in `bot_connections.metadata.groups[groupJid]` (or log lightweight participant join/leave summaries).
+  - Never reply blindly in groups unless `bot_personalities.enable_group_replies = true` AND `groupInstructions[groupJid]?.autoReply !== false`.
+  - Respect `groupInstructions[groupJid]?.onlyWhenMentioned` using `m.message?.extendedTextMessage?.contextInfo?.mentionedJid`.
+
+### 14.2 Status Broadcasts (`status@broadcast`)
+- Currently `messages.upsert` skips `status@broadcast` (line 490 of `worker/src/session-manager.ts`).
+- To enable Status Understanding / Auto-Reaction (opt-in via `bot_personalities.personality_studio.automationRules`):
+  - Read `m.key.participant` as the contact JID.
+  - Extract text (`extendedTextMessage.text`) or media caption/vision summary; store with `remoteJid = 'status@broadcast'` or `participant` metadata.
+  - Only send a reply or `react` to a status if explicitly enabled by user config (never spam contacts by default!).
+
+### 14.3 Call Events (`sock.ev.on('call', ...)`)
+- Listen to `sock.ev.on('call', async (calls) => ...)`:
+  - On `call.status === 'offer'`, optionally call `await sock.rejectCall(call.id, call.from)` if user enabled auto-decline calls, and send one polite text message (debounced per caller for 15 minutes): *"Hi! This WhatsApp line uses an AI assistant and cannot answer voice/video calls right now. Please type your message here."*
+
+### 14.4 Channels & Business Messages
+- **WhatsApp Business:** Standard `1:1` business chats (`@s.whatsapp.net`), catalog inquiries (`productMessage` / `orderMessage`), and quick replies flow through `messages.upsert` automatically when extracted in `extractIncomingMessage`.
+- **Channels (`@newsletter`):** Baileys provides read-only `newsletter` metadata/messages where permitted by WhatsApp Web; keep replies disabled on `@newsletter` JIDs since bots cannot post to channels they do not own.
+
+---
+
+## 15. Main App Compatibility Matrix (How the App Reacts Dynamically)
+
+Once your worker deploys any endpoint or event handler above and sets its key to `true` in `GET /health -> capabilities`:
+1. **`server/lib/workerClient.ts`** automatically caches and exposes `capabilities` and `version` from `GET /health`.
+2. **`shared/botTypes.ts` (`resolveWhatsAppCapabilities`)** promotes matching items in the Capability Registry from `UNSUPPORTED` / `PARTIALLY_SUPPORTED` to `SUPPORTED` in real time.
+3. **`WhatsAppConnectCard.tsx`** & **Admin Dashboard → Engine & Logs** immediately display the live worker version and green `Supported` status without needing any frontend changes.
+4. **`POST /api/messages/action`** forwards rich actions (`react`, `edit`, `delete`, `poll`, `presence`, `read`, `pin`) directly to the worker when supported, and cleanly blocks unsupported calls with HTTP `501` if a worker has not yet implemented them.
+
+---
+
+## 16. Safe Worker Rollout Checklist (Railway / Render / Fly / VPS)
+
+1. **Zero Session Loss:** Keep `useNeonAuthState`, `bot_connections.encrypted_creds`, and `whatsapp_auth_keys` completely untouched so existing WhatsApp links restore automatically on restart.
+2. **Test `/health` First:** Verify `curl https://your-worker.up.railway.app/health` returns `{ ok: true, capabilities: { ... }, version: "2.0.0" }`.
+3. **Verify HMAC Auth:** Send a signed test request to `/internal/whatsapp/presence` and confirm `200 OK` (and `401` on invalid signature).
+4. **Verify Dashboard Sync:** Open **Admin Dashboard → Engine & Logs → Test Engine** in the main app; confirm `Worker Version` and dynamically unlocked capabilities turn green immediately.
+

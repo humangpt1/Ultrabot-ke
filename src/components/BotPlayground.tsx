@@ -4,9 +4,11 @@ import {
   Columns2,
   ExternalLink,
   Loader2,
+  Paperclip,
   RotateCcw,
   Send,
   Sparkles,
+  X,
 } from 'lucide-react';
 import {
   SANDBOX_SCENARIOS,
@@ -88,6 +90,7 @@ export default function BotPlayground({
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [chatError, setChatError] = useState('');
+  const [attachment, setAttachment] = useState<{ fileName: string; textExcerpt: string } | null>(null);
 
   // Compare state
   const [variantAId, setVariantAId] = useState<string>('current');
@@ -162,8 +165,10 @@ export default function BotPlayground({
         body: JSON.stringify({
           message: text,
           history: historyPayload,
+          attachmentNote: attachment || undefined,
         }),
       });
+      setAttachment(null);
       setTurns((prev) => [
         ...prev,
         {
@@ -372,6 +377,17 @@ export default function BotPlayground({
 
           {chatError && <p className="text-xs text-red-400">{chatError}</p>}
 
+          {attachment && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-[#00A3FF]/35 bg-[#00A3FF]/10 px-3 py-2 text-xs text-[#00A3FF]">
+              <span className="truncate font-mono">
+                Attached: {attachment.fileName} ({attachment.textExcerpt.length} chars)
+              </span>
+              <button type="button" onClick={() => setAttachment(null)} aria-label="Remove attachment">
+                <X className="h-3.5 w-3.5 text-zinc-300 hover:text-white" />
+              </button>
+            </div>
+          )}
+
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -379,6 +395,28 @@ export default function BotPlayground({
             }}
             className="flex gap-2"
           >
+            <label
+              className="flex min-h-[44px] cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-black/50 px-3 text-zinc-300 hover:border-[#00FF88] hover:text-[#00FF88]"
+              title="Attach text/markdown/JSON excerpt to test document understanding"
+            >
+              <Paperclip className="h-4 w-4" />
+              <input
+                type="file"
+                accept=".txt,.md,.json,.csv,.ts,.js,.py"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  void file.text().then((txt) => {
+                    setAttachment({
+                      fileName: file.name,
+                      textExcerpt: txt.slice(0, 6000),
+                    });
+                  });
+                  e.target.value = '';
+                }}
+              />
+            </label>
             <input
               value={input}
               onChange={(e) => setInput(e.target.value)}

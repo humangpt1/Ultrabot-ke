@@ -15,10 +15,13 @@ import { Boom } from '@hapi/boom';
 import pino from 'pino';
 import { store } from '../db/store.js';
 import { decryptSecret, encryptSecret } from './crypto.js';
-import { executeBotPipeline, type BotPersonalityConfig } from './botTools.js';
+import { executeBotPipeline, shouldPauseBotReply, type BotPersonalityConfig } from './botTools.js';
 import { normalizePersonalityStudio } from '../../shared/botTypes.js';
 
-const logger = pino({ level: process.env.LOG_LEVEL || 'silent' });
+const VALID_PINO_LEVELS = new Set(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']);
+const rawLogLevel = (process.env.LOG_LEVEL || 'silent').trim().toLowerCase();
+const resolvedLogLevel = VALID_PINO_LEVELS.has(rawLogLevel) ? rawLogLevel : 'silent';
+const logger = pino({ level: resolvedLogLevel });
 const FAST_RECONNECT_ATTEMPTS = 5;
 const WATCHDOG_INTERVAL_MS = 30_000;
 const PRESENCE_KEEPALIVE_MS = 120_000;
@@ -575,6 +578,10 @@ class EmbeddedWhatsAppEngine {
 
     if (!personality.autoReplyEnabled || personality.emergencyStop) return;
     if (isGroup && !personality.enableGroupReplies) return;
+    const studioNormalized = normalizePersonalityStudio(personality.personalityStudio);
+    if (shouldPauseBotReply(studioNormalized, params.remoteJid, isGroup, inboundText, personality.botName)) {
+      return;
+    }
 
     const now = Date.now();
     const isAdmin = userMeta.role === 'admin';
@@ -604,13 +611,15 @@ class EmbeddedWhatsAppEngine {
       history,
       personality: {
         ...(personality as unknown as BotPersonalityConfig),
-        personalityStudio: normalizePersonalityStudio(personality.personalityStudio),
+        personalityStudio: studioNormalized,
       },
       knowledgeDocs,
       knowledgeChunks,
       providers,
       preferredProviderId,
       appUrl: publicAppUrl,
+      remoteJid: params.remoteJid,
+      isGroup,
     });
 
     const finalReply = result.reply?.trim();

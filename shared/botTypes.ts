@@ -54,6 +54,33 @@ export interface TrainingNotes {
   businessRules: string[];
 }
 
+export interface ContactPersonalityOverride {
+  label?: string;
+  customPrompt?: string;
+  tone?: string;
+  paused?: boolean;
+}
+
+export interface GroupInstructionOverride {
+  groupName?: string;
+  instructions?: string;
+  onlyWhenMentioned?: boolean;
+  autoReply?: boolean;
+}
+
+export interface ConversationSummaryEntry {
+  summary: string;
+  updatedAt: string;
+  messageCount?: number;
+}
+
+export interface AutomationRulesConfig {
+  quietHoursEnabled: boolean;
+  quietStart: string;
+  quietEnd: string;
+  ignoreNumbers: string[];
+}
+
 export interface PersonalityStudioConfig {
   activePresetId: string;
   archetypeWeights: Record<string, number>;
@@ -65,6 +92,10 @@ export interface PersonalityStudioConfig {
     trainedAt?: string | null;
     sandboxTestedAt?: string | null;
   };
+  contactOverrides: Record<string, ContactPersonalityOverride>;
+  groupInstructions: Record<string, GroupInstructionOverride>;
+  conversationSummaries: Record<string, ConversationSummaryEntry>;
+  automationRules: AutomationRulesConfig;
 }
 
 export interface BotCompletionItem {
@@ -163,6 +194,15 @@ export function createDefaultPersonalityStudioConfig(): PersonalityStudioConfig 
       businessRules: [],
     },
     completionMeta: {},
+    contactOverrides: {},
+    groupInstructions: {},
+    conversationSummaries: {},
+    automationRules: {
+      quietHoursEnabled: false,
+      quietStart: '23:00',
+      quietEnd: '06:00',
+      ignoreNumbers: [],
+    },
   };
 }
 
@@ -203,6 +243,60 @@ export function normalizePersonalityStudio(
   const rtn = (r.trainingNotes ?? {}) as Partial<TrainingNotes>;
   const rcm = (r.completionMeta ?? {}) as PersonalityStudioConfig['completionMeta'];
 
+  const contactOverrides: Record<string, ContactPersonalityOverride> = {};
+  if (r.contactOverrides && typeof r.contactOverrides === 'object') {
+    for (const [jid, val] of Object.entries(r.contactOverrides).slice(0, 60)) {
+      if (val && typeof val === 'object') {
+        const v = val as ContactPersonalityOverride;
+        contactOverrides[jid] = {
+          label: typeof v.label === 'string' ? v.label.slice(0, 80) : undefined,
+          customPrompt: typeof v.customPrompt === 'string' ? v.customPrompt.slice(0, 800) : undefined,
+          tone: typeof v.tone === 'string' ? v.tone.slice(0, 40) : undefined,
+          paused: Boolean(v.paused),
+        };
+      }
+    }
+  }
+
+  const groupInstructions: Record<string, GroupInstructionOverride> = {};
+  if (r.groupInstructions && typeof r.groupInstructions === 'object') {
+    for (const [jid, val] of Object.entries(r.groupInstructions).slice(0, 40)) {
+      if (val && typeof val === 'object') {
+        const v = val as GroupInstructionOverride;
+        groupInstructions[jid] = {
+          groupName: typeof v.groupName === 'string' ? v.groupName.slice(0, 80) : undefined,
+          instructions: typeof v.instructions === 'string' ? v.instructions.slice(0, 800) : undefined,
+          onlyWhenMentioned: Boolean(v.onlyWhenMentioned),
+          autoReply: v.autoReply !== false,
+        };
+      }
+    }
+  }
+
+  const conversationSummaries: Record<string, ConversationSummaryEntry> = {};
+  if (r.conversationSummaries && typeof r.conversationSummaries === 'object') {
+    for (const [jid, val] of Object.entries(r.conversationSummaries).slice(0, 60)) {
+      if (val && typeof val === 'object' && typeof (val as ConversationSummaryEntry).summary === 'string') {
+        const v = val as ConversationSummaryEntry;
+        conversationSummaries[jid] = {
+          summary: v.summary.slice(0, 1200),
+          updatedAt: typeof v.updatedAt === 'string' ? v.updatedAt : new Date().toISOString(),
+          messageCount: typeof v.messageCount === 'number' ? v.messageCount : undefined,
+        };
+      }
+    }
+  }
+
+  const rawRules = (r.automationRules ?? {}) as Partial<AutomationRulesConfig>;
+  const automationRules: AutomationRulesConfig = {
+    quietHoursEnabled: Boolean(rawRules.quietHoursEnabled),
+    quietStart: typeof rawRules.quietStart === 'string' ? rawRules.quietStart.slice(0, 5) : '23:00',
+    quietEnd: typeof rawRules.quietEnd === 'string' ? rawRules.quietEnd.slice(0, 5) : '06:00',
+    ignoreNumbers: Array.isArray(rawRules.ignoreNumbers)
+      ? rawRules.ignoreNumbers.map((x) => String(x).trim()).filter(Boolean).slice(0, 50)
+      : [],
+  };
+
   return {
     activePresetId: typeof r.activePresetId === 'string' ? r.activePresetId : 'custom',
     archetypeWeights,
@@ -240,6 +334,10 @@ export function normalizePersonalityStudio(
       trainedAt: rcm.trainedAt ?? null,
       sandboxTestedAt: rcm.sandboxTestedAt ?? null,
     },
+    contactOverrides,
+    groupInstructions,
+    conversationSummaries,
+    automationRules,
   };
 }
 
@@ -977,4 +1075,173 @@ export function appendAiDisclosureWithUrl(reply: string, appUrl?: string | null)
   }
   return `${trimmed}\n\n${disclosure}`;
 }
+
+export type WhatsAppCapabilitySupport = 'SUPPORTED' | 'PARTIALLY_SUPPORTED' | 'UNSUPPORTED';
+
+export type WorkerCapabilitiesMap = Record<string, boolean>;
+
+export interface WhatsAppCapabilityEntry {
+  id: string;
+  category: 'Messaging' | 'Media' | 'Groups' | 'Status' | 'Additional';
+  feature: string;
+  support: WhatsAppCapabilitySupport;
+  requiresWorkerUpdate?: boolean;
+  workerFlags?: string[];
+  notes: string;
+}
+
+export const WHATSAPP_CAPABILITIES: WhatsAppCapabilityEntry[] = [
+  // Messaging
+  {
+    id: 'text_messaging',
+    category: 'Messaging',
+    feature: 'Text Messaging & Auto-Replies',
+    support: 'SUPPORTED',
+    notes: 'Real-time 24/7 inbound/outbound messaging, manual dashboard replies, and failed-send retry.',
+  },
+  {
+    id: 'formatting',
+    category: 'Messaging',
+    feature: 'Message Formatting (*bold*, _italic_, lists)',
+    support: 'SUPPORTED',
+    notes: 'Outbound AI and manual replies preserve WhatsApp markdown formatting cleanly.',
+  },
+  {
+    id: 'quoted_forwarding',
+    category: 'Messaging',
+    feature: 'Quoted Replies & Forwarding Context',
+    support: 'PARTIALLY_SUPPORTED',
+    requiresWorkerUpdate: true,
+    workerFlags: ['quotedReplies', 'forwarding'],
+    notes: 'Inbound text is processed; sending explicit quoted/forwarded Baileys payloads unlocks dynamically with worker update.',
+  },
+  {
+    id: 'reactions_edit_delete',
+    category: 'Messaging',
+    feature: 'Reactions, Edit & Delete Sent Messages',
+    support: 'UNSUPPORTED',
+    requiresWorkerUpdate: true,
+    workerFlags: ['reactions', 'editMessage', 'deleteMessage'],
+    notes: 'Requires worker-side Baileys reaction/revoke/edit API routes (see WHATSAPPBOT_README.md §12).',
+  },
+  {
+    id: 'receipts_mentions_pins_disappearing',
+    category: 'Messaging',
+    feature: 'Read Receipts, Mentions, Pinned & Disappearing Messages',
+    support: 'UNSUPPORTED',
+    requiresWorkerUpdate: true,
+    workerFlags: ['readReceipts', 'mentions', 'pinnedMessages', 'disappearingMessages'],
+    notes: 'Worker currently exposes plain text send; receipt/pin/ephemeral controls unlock when worker advertises them.',
+  },
+  // Media
+  {
+    id: 'pdf_doc_rag',
+    category: 'Media',
+    feature: 'PDF, Markdown & Document Analysis',
+    support: 'SUPPORTED',
+    notes: 'Upload PDFs, guides, and FAQs in Knowledge Base for instant RAG answers & Playground testing.',
+  },
+  {
+    id: 'image_media_url',
+    category: 'Media',
+    feature: 'Image Understanding & Link Extraction (!dl)',
+    support: 'PARTIALLY_SUPPORTED',
+    requiresWorkerUpdate: true,
+    workerFlags: ['imageVision', 'mediaSend'],
+    notes: 'URL link inspection (!dl) works live; Playground supports file tests, while live WhatsApp image vision requires worker forwarding.',
+  },
+  {
+    id: 'voice_video_stickers_vcard_loc',
+    category: 'Media',
+    feature: 'Voice Transcription, Audio Notes, Video, Stickers, GIFs, Contact Cards & Location',
+    support: 'UNSUPPORTED',
+    requiresWorkerUpdate: true,
+    workerFlags: ['voiceTranscription', 'audioReply', 'videoUnderstanding', 'stickersGifs', 'contactCards', 'locationMessages'],
+    notes: 'Worker Baileys pipeline logs non-text media; multimedia send/transcription activates dynamically when worker enables media flags.',
+  },
+  // Groups
+  {
+    id: 'group_conversations',
+    category: 'Groups',
+    feature: 'Group Conversations & Group-Specific Personalities',
+    support: 'SUPPORTED',
+    notes: 'Replies to @g.us group chats when enabled, with custom instructions per group and thread summaries.',
+  },
+  {
+    id: 'group_metadata_events',
+    category: 'Groups',
+    feature: 'Group Metadata, Mentions & Participant Events',
+    support: 'PARTIALLY_SUPPORTED',
+    requiresWorkerUpdate: true,
+    workerFlags: ['groupMetadata', 'groupEvents'],
+    notes: 'AI conversation summaries work from logged messages; live group roster/admin/join/leave events activate with worker flags.',
+  },
+  // Status
+  {
+    id: 'status_features',
+    category: 'Status',
+    feature: 'Status Detection, Media Understanding, Replies, Reactions & Publishing',
+    support: 'UNSUPPORTED',
+    requiresWorkerUpdate: true,
+    workerFlags: ['statusDetection', 'statusPublish'],
+    notes: 'Status broadcast events and publishing unlock dynamically once worker sets statusDetection / statusPublish.',
+  },
+  // Additional
+  {
+    id: 'multi_device_pairing',
+    category: 'Additional',
+    feature: 'Multi-Device Pairing Code & QR Linking + 24/7 Cloud Session',
+    support: 'SUPPORTED',
+    notes: 'Genuine worker pairing code & QR authentication, persistent Neon auth state, and live health telemetry.',
+  },
+  {
+    id: 'contact_personalities',
+    category: 'Additional',
+    feature: 'Contact Info, Per-Contact AI Personalities & Quiet Hours',
+    support: 'SUPPORTED',
+    notes: 'Customize tone, instructions, pause rules, and AI chat summaries per contact.',
+  },
+  {
+    id: 'presence_calls_polls_channels',
+    category: 'Additional',
+    feature: 'Typing/Recording Indicators, Call Events, Polls, Interactive Buttons, Business & Channels',
+    support: 'UNSUPPORTED',
+    requiresWorkerUpdate: true,
+    workerFlags: ['presenceIndicators', 'callEvents', 'polls', 'interactiveMessages', 'channels'],
+    notes: 'Unlocks automatically when worker /health advertises presenceIndicators, callEvents, or polls.',
+  },
+];
+
+export function resolveWhatsAppCapabilities(workerCaps?: WorkerCapabilitiesMap | null): WhatsAppCapabilityEntry[] {
+  if (!workerCaps || Object.keys(workerCaps).length === 0) {
+    return WHATSAPP_CAPABILITIES;
+  }
+  return WHATSAPP_CAPABILITIES.map((entry) => {
+    if (!entry.workerFlags || entry.workerFlags.length === 0) {
+      return entry;
+    }
+    const enabledFlags = entry.workerFlags.filter((flag) => workerCaps[flag] === true);
+    if (enabledFlags.length === 0) {
+      return entry;
+    }
+    if (enabledFlags.length === entry.workerFlags.length) {
+      return {
+        ...entry,
+        support: 'SUPPORTED' as const,
+        requiresWorkerUpdate: false,
+        notes: `${entry.notes} (Live on connected worker: ${enabledFlags.join(', ')}.)`,
+      };
+    }
+    return {
+      ...entry,
+      support: 'PARTIALLY_SUPPORTED' as const,
+      requiresWorkerUpdate: true,
+      notes: `Active on worker: ${enabledFlags.join(', ')}. Pending: ${entry.workerFlags
+        .filter((flag) => workerCaps[flag] !== true)
+        .join(', ')}.`,
+    };
+  });
+}
+
+
 

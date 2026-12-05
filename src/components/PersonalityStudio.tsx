@@ -158,6 +158,8 @@ export default function PersonalityStudio({
   const [editingCardKey, setEditingCardKey] = useState<keyof BotCustomizationCards | null>(null);
   const [newListEntry, setNewListEntry] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [studioMode, setStudioMode] = useState<'simple' | 'full'>('simple');
+  const [ignoreInput, setIgnoreInput] = useState('');
 
   const [randomizing, setRandomizing] = useState(false);
   const [randomProposal, setRandomProposal] = useState<{
@@ -417,8 +419,301 @@ export default function PersonalityStudio({
         {studioBanner && (
           <p className="mt-3 text-xs text-[#00FF88]">{studioBanner}</p>
         )}
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
+          <div className="flex rounded-xl border border-white/10 bg-black/50 p-1 text-xs">
+            <button
+              type="button"
+              onClick={() => setStudioMode('simple')}
+              className={`min-h-[36px] rounded-lg px-3.5 py-1.5 font-semibold transition-colors ${
+                studioMode === 'simple' ? 'bg-[#00FF88] text-black' : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              Simple Setup
+            </button>
+            <button
+              type="button"
+              onClick={() => setStudioMode('full')}
+              className={`min-h-[36px] rounded-lg px-3.5 py-1.5 font-semibold transition-colors ${
+                studioMode === 'full' ? 'bg-[#00FF88] text-black' : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              Full Studio (Archetypes, Sliders &amp; 20 Cards)
+            </button>
+          </div>
+          <span className="font-mono text-[11px] text-zinc-400">
+            {autoSaveState === 'offline'
+              ? 'Saved offline'
+              : autoSaveState === 'saving'
+                ? 'Autosaving...'
+                : 'Autosaves every 2s'}
+          </span>
+        </div>
       </section>
 
+      {studioMode === 'simple' && (
+        <section className="glass-card space-y-4 rounded-2xl p-4 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+            <div>
+              <h3 className="font-display text-base font-semibold text-white">Quick AI &amp; Reply Setup</h3>
+              <p className="text-xs text-zinc-400">
+                Essential bot identity, model, short natural reply controls, and quiet hours in one place.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setEmergencyStop((v) => !v)}
+              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold ${
+                emergencyStop
+                  ? 'bg-red-600 text-white'
+                  : 'border border-white/15 bg-black/50 text-zinc-300 hover:border-red-900/60'
+              }`}
+            >
+              <ShieldAlert className="h-3.5 w-3.5" />
+              {emergencyStop ? 'Replies Paused' : 'Pause All Replies'}
+            </button>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block text-xs text-zinc-400">Assistant Name</label>
+              <input
+                value={botName}
+                onChange={(e) => setBotName(e.target.value)}
+                className="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs text-zinc-400">AI Model (Admin Pool / OpenRouter)</label>
+              <select
+                value={modelId}
+                onChange={(e) => setModelId(e.target.value)}
+                className="glass-input w-full rounded-xl px-3 py-2.5 text-sm text-white"
+              >
+                <option value="auto">Auto (Best Active AI Engine)</option>
+                {models.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name || m.id}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div>
+              <label className="mb-1.5 block text-xs text-zinc-400">Reply Tone</label>
+              <select
+                value={tone}
+                onChange={(e) => setTone(e.target.value)}
+                className="glass-input w-full rounded-xl px-3 py-2 text-xs text-white"
+              >
+                <option value="friendly">Friendly &amp; Natural</option>
+                <option value="professional">Professional</option>
+                <option value="concise">Short &amp; Direct</option>
+                <option value="sales">Sales &amp; Bookings</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs text-zinc-400">Language</label>
+              <select
+                value={language}
+                onChange={(e) => setLanguage(e.target.value)}
+                className="glass-input w-full rounded-xl px-3 py-2 text-xs text-white"
+              >
+                <option value="Auto-detect">Auto-detect</option>
+                <option value="English">English</option>
+                <option value="Swahili">Swahili</option>
+                <option value="English & Swahili">English + Swahili</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs text-zinc-400">Reply Length</label>
+              <select
+                value={responseLength}
+                onChange={(e) => setResponseLength(e.target.value as 'concise' | 'balanced' | 'detailed')}
+                className="glass-input w-full rounded-xl px-3 py-2 text-xs text-white"
+              >
+                <option value="concise">Short Human Replies</option>
+                <option value="balanced">Balanced</option>
+                <option value="detailed">Detailed</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs text-zinc-400">What Should Your Assistant Know &amp; Do?</label>
+            <textarea
+              rows={4}
+              value={systemPrompt}
+              onChange={(e) => setSystemPrompt(e.target.value)}
+              placeholder="e.g. You assist customers of my Nairobi store. Keep replies short, warm, and accurate..."
+              className="glass-input w-full rounded-xl p-3 text-sm text-white"
+            />
+          </div>
+
+          <div className="grid gap-2.5 rounded-xl border border-white/10 bg-black/40 p-3.5 sm:grid-cols-2">
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-200">
+              <input
+                type="checkbox"
+                checked={autoReplyEnabled}
+                onChange={(e) => setAutoReplyEnabled(e.target.checked)}
+                className="accent-[#00FF88]"
+              />
+              <Bot className="h-3.5 w-3.5 text-[#00FF88]" />
+              Auto-Reply to Direct Chats
+            </label>
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-200">
+              <input
+                type="checkbox"
+                checked={enableGroupReplies}
+                onChange={(e) => setEnableGroupReplies(e.target.checked)}
+                className="accent-[#00FF88]"
+              />
+              <Users className="h-3.5 w-3.5 text-[#00FF88]" />
+              Reply in WhatsApp Groups
+            </label>
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-200">
+              <input
+                type="checkbox"
+                checked={enableWebSearch}
+                onChange={(e) => setEnableWebSearch(e.target.checked)}
+                className="accent-[#00FF88]"
+              />
+              <Globe className="h-3.5 w-3.5 text-[#00FF88]" />
+              Live Web Search ({commandPrefix}search)
+            </label>
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-200">
+              <input
+                type="checkbox"
+                checked={enableUrlDownload}
+                onChange={(e) => setEnableUrlDownload(e.target.checked)}
+                className="accent-[#00FF88]"
+              />
+              <Download className="h-3.5 w-3.5 text-[#00FF88]" />
+              Link &amp; Media Helper ({commandPrefix}dl)
+            </label>
+          </div>
+
+          {/* Automation: Quiet Hours & Ignored Numbers */}
+          <div className="space-y-3 rounded-xl border border-white/10 bg-black/40 p-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="flex cursor-pointer items-center gap-2 font-semibold text-white">
+                <input
+                  type="checkbox"
+                  checked={studio.automationRules.quietHoursEnabled}
+                  onChange={(e) =>
+                    setStudio((prev) => ({
+                      ...prev,
+                      automationRules: { ...prev.automationRules, quietHoursEnabled: e.target.checked },
+                    }))
+                  }
+                  className="accent-[#00FF88]"
+                />
+                Quiet Hours (Pause Auto-Replies Overnight)
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="time"
+                  value={studio.automationRules.quietStart}
+                  onChange={(e) =>
+                    setStudio((prev) => ({
+                      ...prev,
+                      automationRules: { ...prev.automationRules, quietStart: e.target.value },
+                    }))
+                  }
+                  className="glass-input rounded-lg px-2 py-1 font-mono text-xs text-white"
+                />
+                <span className="text-zinc-500">to</span>
+                <input
+                  type="time"
+                  value={studio.automationRules.quietEnd}
+                  onChange={(e) =>
+                    setStudio((prev) => ({
+                      ...prev,
+                      automationRules: { ...prev.automationRules, quietEnd: e.target.value },
+                    }))
+                  }
+                  className="glass-input rounded-lg px-2 py-1 font-mono text-xs text-white"
+                />
+              </div>
+            </div>
+
+            <div className="border-t border-white/10 pt-3">
+              <p className="mb-2 text-zinc-400">Ignored Numbers (Bot will never auto-reply to these numbers)</p>
+              <div className="flex flex-wrap gap-1.5">
+                {studio.automationRules.ignoreNumbers.map((num) => (
+                  <span
+                    key={num}
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-black/50 px-2.5 py-1 font-mono text-[11px] text-zinc-200"
+                  >
+                    {num}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setStudio((prev) => ({
+                          ...prev,
+                          automationRules: {
+                            ...prev.automationRules,
+                            ignoreNumbers: prev.automationRules.ignoreNumbers.filter((x) => x !== num),
+                          },
+                        }))
+                      }
+                      aria-label={`Remove ${num}`}
+                    >
+                      <X className="h-3 w-3 text-zinc-400 hover:text-red-400" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <div className="mt-2 flex gap-2">
+                <input
+                  value={ignoreInput}
+                  onChange={(e) => setIgnoreInput(e.target.value)}
+                  placeholder="e.g. 254712345678"
+                  className="glass-input flex-1 rounded-xl px-3 py-1.5 font-mono text-xs text-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const clean = ignoreInput.trim();
+                    if (!clean) return;
+                    setStudio((prev) => ({
+                      ...prev,
+                      automationRules: {
+                        ...prev.automationRules,
+                        ignoreNumbers: prev.automationRules.ignoreNumbers.includes(clean)
+                          ? prev.automationRules.ignoreNumbers
+                          : [...prev.automationRules.ignoreNumbers, clean],
+                      },
+                    }));
+                    setIgnoreInput('');
+                  }}
+                  className="rounded-xl border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-[#00FF88] hover:border-[#00FF88]"
+                >
+                  + Ignore
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              disabled={savingConfig}
+              onClick={(e) => onSaveManual(e as unknown as React.FormEvent)}
+              className="neon-glow-btn min-h-[42px] rounded-xl bg-[#00FF88] px-5 py-2 text-xs font-semibold text-black disabled:opacity-50"
+            >
+              {savingConfig ? 'Saving...' : 'Save Settings Now'}
+            </button>
+          </div>
+          {configNotice && <p className="text-xs text-[#00FF88]">{configNotice}</p>}
+          {configError && <p className="text-xs text-red-400">{configError}</p>}
+        </section>
+      )}
+
+      {studioMode === 'full' && (
+      <>
       {/* One-Click Studio Presets */}
       <section className="glass-card rounded-2xl p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3.5">
@@ -1130,6 +1425,8 @@ export default function PersonalityStudio({
           </form>
         )}
       </section>
+      </>
+      )}
     </div>
   );
 }

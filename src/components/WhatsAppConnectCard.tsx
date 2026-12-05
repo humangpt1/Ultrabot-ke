@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Copy,
+  ExternalLink,
   HelpCircle,
   Loader2,
   MessageCircle,
@@ -11,8 +14,14 @@ import {
   Power,
   QrCode,
   RefreshCw,
+  ShieldCheck,
   Smartphone,
 } from 'lucide-react';
+import {
+  resolveWhatsAppCapabilities,
+  type WhatsAppCapabilitySupport,
+  type WorkerCapabilitiesMap,
+} from '../../shared/botTypes';
 import { apiFetch } from '../lib/api';
 
 interface WaConnectionState {
@@ -34,6 +43,15 @@ interface WaConnectionState {
   lastActivityAt: string | null;
   workerConfigured: boolean;
   engineMode?: 'built-in' | 'external' | 'worker_queue' | 'worker_required';
+  workerHealth?: {
+    connectedSessions: number;
+    activeSockets: number;
+    workerDatabase?: string | null;
+    workerVersion?: string | null;
+    capabilities?: WorkerCapabilitiesMap;
+    uptimeSec?: number | null;
+    lastSweepAt?: string | null;
+  };
 }
 
 const WHATSAPP_HELP_URL =
@@ -60,14 +78,61 @@ function formatStatusLabel(status: string | undefined): { label: string; toneCla
   }
 }
 
+function formatCapabilityBadge(support: WhatsAppCapabilitySupport): { label: string; cls: string } {
+  if (support === 'SUPPORTED') {
+    return { label: 'Supported', cls: 'border-[#00FF88]/40 bg-[#00FF88]/10 text-[#00FF88]' };
+  }
+  if (support === 'PARTIALLY_SUPPORTED') {
+    return { label: 'Partial', cls: 'border-[#00A3FF]/40 bg-[#00A3FF]/10 text-[#00A3FF]' };
+  }
+  return { label: 'Unsupported', cls: 'border-white/15 bg-white/[0.04] text-zinc-400' };
+}
+
+function getWhatsAppDeepLink(): { href: string; isAndroid: boolean } {
+  if (typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent)) {
+    return {
+      href: 'intent://send#Intent;package=com.whatsapp;scheme=whatsapp;end',
+      isAndroid: true,
+    };
+  }
+  return {
+    href: 'whatsapp://',
+    isAndroid: false,
+  };
+}
+
 export default function WhatsAppConnectCard({ onConnectedChange }: { onConnectedChange?: () => void }) {
   const [wa, setWa] = useState<WaConnectionState | null>(null);
-  const [method, setMethod] = useState<'qr' | 'pairing_code'>('qr');
+  const [method, setMethod] = useState<'qr' | 'pairing_code'>('pairing_code');
   const [phoneInput, setPhoneInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [autoCopyHint, setAutoCopyHint] = useState('');
+  const [openAppNotice, setOpenAppNotice] = useState('');
   const [error, setError] = useState('');
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [lastRequestedAt, setLastRequestedAt] = useState(0);
+  const [showCapabilities, setShowCapabilities] = useState(false);
+  const [capFilter, setCapFilter] = useState<'ALL' | 'SUPPORTED' | 'PARTIALLY_SUPPORTED' | 'UNSUPPORTED'>('ALL');
+  const lastAutoCopiedCodeRef = useRef<string | null>(null);
+  const methodInitializedRef = useRef(false);
+
+  const tryCopyCode = useCallback(async (code: string, silent = false) => {
+    if (!code || typeof navigator === 'undefined' || !navigator.clipboard) {
+      if (!silent) setAutoCopyHint('Select and copy the code manually above.');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedCode(true);
+      setAutoCopyHint('Pairing code copied to clipboard.');
+      setTimeout(() => setCopiedCode(false), 2500);
+    } catch {
+      if (!silent) {
+        setAutoCopyHint('Clipboard blocked by browser — tap Copy above before opening WhatsApp.');
+      }
+    }
+  }, []);
 
   const loadState = useCallback(async () => {
     try {
@@ -79,10 +144,18 @@ export default function WhatsAppConnectCard({ onConnectedChange }: { onConnected
         return data;
       });
       setPhoneInput((prev) => prev || data.phoneNumber || '');
+      if (!methodInitializedRef.current && data.connectionMethod) {
+        setMethod(data.connectionMethod);
+        methodInitializedRef.current = true;
+      }
+      if (data.pairingCode && data.pairingCode !== lastAutoCopiedCodeRef.current) {
+        lastAutoCopiedCodeRef.current = data.pairingCode;
+        void tryCopyCode(data.pairingCode, true);
+      }
     } catch {
       // ignore transient poll failures
     }
-  }, [onConnectedChange]);
+  }, [onConnectedChange, tryCopyCode]);
 
   const isFastPolling =
     wa?.status === 'initializing' ||
@@ -101,15 +174,35 @@ export default function WhatsAppConnectCard({ onConnectedChange }: { onConnected
     };
   }, [loadState, isFastPolling]);
 
+  const cooldownLeftSec = Math.max(0, Math.ceil((lastRequestedAt + 5000 - nowMs) / 1000));
+
   async function startConnect(chosenMethod: 'pairing_code' | 'qr') {
+    if (busy) return;
+    if (chosenMethod === 'pairing_code') {
+      const digits = phoneInput.replace(/\D/g, '').replace(/^0/, '254');
+      if (digits.length < 10 || digits.length > 15) {
+        setError('Enter your WhatsApp phone number with country code (e.g. 254712345678).');
+        return;
+      }
+    }
+    if (cooldownLeftSec > 0 && wa?.status !== 'error') {
+      setError(`Wait ${cooldownLeftSec}s before requesting a new ${chosenMethod === 'qr' ? 'QR code' : 'pairing code'}.`);
+      return;
+    }
+
     setBusy(true);
     setError('');
+    setAutoCopyHint('');
+    setOpenAppNotice('');
+    setLastRequestedAt(Date.now());
     try {
       const res = await apiFetch<{
         status?: string;
         pairingCode?: string | null;
+        pairingCodeExpiresAt?: string | null;
         qr?: string | null;
         qrDataUrl?: string | null;
+        qrExpiresAt?: string | null;
       }>('/api/whatsapp/connect', {
         method: 'POST',
         body: JSON.stringify({
@@ -117,14 +210,20 @@ export default function WhatsAppConnectCard({ onConnectedChange }: { onConnected
           phoneNumber: chosenMethod === 'pairing_code' ? phoneInput : undefined,
         }),
       });
+      if (res.pairingCode) {
+        lastAutoCopiedCodeRef.current = res.pairingCode;
+        void tryCopyCode(res.pairingCode, false);
+      }
       setWa((prev) =>
         prev
           ? {
               ...prev,
-              status: res.status || (res.qrDataUrl ? 'waiting_qr' : 'initializing'),
+              status: res.status || (res.qrDataUrl ? 'waiting_qr' : res.pairingCode ? 'waiting_pairing_code' : 'initializing'),
               connectionMethod: chosenMethod,
-              pairingCode: res.pairingCode ?? prev.pairingCode,
+              pairingCode: res.pairingCode ?? (chosenMethod === 'pairing_code' ? prev.pairingCode : null),
+              pairingCodeExpiresAt: res.pairingCodeExpiresAt ?? prev.pairingCodeExpiresAt,
               qrDataUrl: res.qrDataUrl ?? (chosenMethod === 'qr' ? prev.qrDataUrl : null),
+              qrExpiresAt: res.qrExpiresAt ?? prev.qrExpiresAt,
               lastError: null,
             }
           : prev
@@ -139,10 +238,12 @@ export default function WhatsAppConnectCard({ onConnectedChange }: { onConnected
   }
 
   async function handleDisconnect() {
+    if (busy) return;
     setBusy(true);
     setError('');
     try {
       await apiFetch('/api/whatsapp/disconnect', { method: 'POST' });
+      lastAutoCopiedCodeRef.current = null;
       await loadState();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Disconnect failed');
@@ -152,6 +253,7 @@ export default function WhatsAppConnectCard({ onConnectedChange }: { onConnected
   }
 
   async function handleReconnect() {
+    if (busy) return;
     setBusy(true);
     setError('');
     try {
@@ -164,14 +266,16 @@ export default function WhatsAppConnectCard({ onConnectedChange }: { onConnected
     }
   }
 
-  async function copyPairingCode(code: string) {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopiedCode(true);
-      setTimeout(() => setCopiedCode(false), 2000);
-    } catch {
-      // ignore clipboard errors
+  function handleOpenWhatsApp() {
+    if (wa?.pairingCode) {
+      void tryCopyCode(wa.pairingCode, true);
     }
+    const { isAndroid } = getWhatsAppDeepLink();
+    setOpenAppNotice(
+      isAndroid
+        ? 'Opening WhatsApp on Android... If it stays on this screen, switch to WhatsApp → Linked Devices → Link with phone number instead.'
+        : 'Attempted to launch WhatsApp app. On phone, open WhatsApp → Settings → Linked Devices → Link with phone number instead.'
+    );
   }
 
   const isConnected = wa?.status === 'connected';
@@ -186,10 +290,16 @@ export default function WhatsAppConnectCard({ onConnectedChange }: { onConnected
   const pairingLeftSec = wa?.pairingCodeExpiresAt
     ? Math.max(0, Math.floor((new Date(wa.pairingCodeExpiresAt).getTime() - nowMs) / 1000))
     : 0;
+  const pairingExpired = Boolean(wa?.pairingCode && wa?.pairingCodeExpiresAt && pairingLeftSec <= 0);
   const qrLeftSec = wa?.qrExpiresAt
     ? Math.max(0, Math.floor((new Date(wa.qrExpiresAt).getTime() - nowMs) / 1000))
     : 0;
   const qrActive = Boolean(wa?.qrDataUrl) && (wa?.qrExpiresAt ? qrLeftSec > 0 : true);
+  const { href: whatsappDeepLink } = getWhatsAppDeepLink();
+
+  const resolvedCapabilities = resolveWhatsAppCapabilities(wa?.workerHealth?.capabilities);
+  const filteredCaps =
+    capFilter === 'ALL' ? resolvedCapabilities : resolvedCapabilities.filter((c) => c.support === capFilter);
 
   return (
     <div className="space-y-5">
@@ -201,19 +311,22 @@ export default function WhatsAppConnectCard({ onConnectedChange }: { onConnected
             </div>
             <div>
               <h2 className="font-display text-lg font-semibold text-white">Connect Your WhatsApp Bot</h2>
-              <p className="font-mono text-xs sm:text-sm text-zinc-400">
+              <p className="font-mono text-xs text-zinc-400 sm:text-sm">
                 {wa?.phoneNumber
                   ? `Linked Account: ${wa.accountName ? `${wa.accountName} · ` : ''}+${wa.phoneNumber}`
-                  : 'Link once via QR scan or phone number — stays online 24/7'}
+                  : 'Link once via Phone Pairing Code or QR scan — stays online 24/7'}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             {wa?.engineMode && (
-              <span className="hidden rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 font-mono text-xs text-zinc-300 sm:inline">
+              <span className="hidden items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 font-mono text-xs text-zinc-300 sm:inline-flex">
+                <span
+                  className={`h-2 w-2 rounded-full ${wa.workerConfigured ? 'bg-[#00FF88]' : 'bg-amber-400'}`}
+                />
                 {wa.engineMode === 'external'
-                  ? '24/7 Cloud Worker'
+                  ? `Cloud Worker${typeof wa.workerHealth?.connectedSessions === 'number' ? ` · ${wa.workerHealth.connectedSessions} live` : ''}`
                   : wa.engineMode === 'worker_queue'
                     ? '24/7 Worker Synced'
                     : wa.engineMode === 'worker_required'
@@ -242,11 +355,29 @@ export default function WhatsAppConnectCard({ onConnectedChange }: { onConnected
           </div>
         </div>
 
+        {/* Worker Health Summary Bar */}
+        {wa?.workerHealth && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/45 px-3.5 py-2 text-[11px] text-zinc-400">
+            <span className="flex items-center gap-1.5 font-mono">
+              <ShieldCheck className="h-3.5 w-3.5 text-[#00FF88]" />
+              Worker: <strong className="text-zinc-200">{wa.workerConfigured ? 'Healthy & Online' : 'Standby'}</strong>
+              {wa.workerHealth.workerVersion ? ` · v${wa.workerHealth.workerVersion}` : ''}
+              {wa.workerHealth.workerDatabase ? ` · DB ${wa.workerHealth.workerDatabase}` : ''}
+            </span>
+            <span className="font-mono tabular-nums">
+              {wa.workerHealth.connectedSessions} connected socket{wa.workerHealth.connectedSessions === 1 ? '' : 's'}
+              {typeof wa.workerHealth.uptimeSec === 'number'
+                ? ` · uptime ${Math.floor(wa.workerHealth.uptimeSec / 3600)}h ${Math.floor((wa.workerHealth.uptimeSec % 3600) / 60)}m`
+                : ''}
+            </span>
+          </div>
+        )}
+
         {wa && !wa.workerConfigured && !isConnected && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-700/50 bg-amber-950/30 px-4 py-3 text-xs text-amber-200">
             <span>
               {wa.engineMode === 'worker_required'
-                ? 'Start the persistent /worker service with your DATABASE_URL so WhatsApp can stay connected 24/7.'
+                ? 'Persistent WhatsApp worker is unreachable right now. Check Worker URL in Admin Dashboard.'
                 : 'WhatsApp pairing service is unavailable right now. Tap Refresh in a few seconds or reach support.'}
             </span>
             <a
@@ -268,7 +399,7 @@ export default function WhatsAppConnectCard({ onConnectedChange }: { onConnected
               </p>
               <p className="mt-0.5 text-red-200/85">
                 {wa.authAlert === 'logged_out'
-                  ? 'This device was logged out from your phone’s Linked Devices list. Generate a fresh QR code or pairing code below.'
+                  ? 'This device was logged out from your phone’s Linked Devices list. Generate a fresh pairing code or QR code below.'
                   : wa.authAlert === 'connection_replaced'
                     ? 'Another WhatsApp Web session replaced this link. Reconnect or link again cleanly.'
                     : 'Authentication requires re-linking so auto-replies resume cleanly.'}
@@ -288,8 +419,8 @@ export default function WhatsAppConnectCard({ onConnectedChange }: { onConnected
         {isConnected ? (
           <div className="mt-5 space-y-5">
             <div className="rounded-xl border border-[#00FF88]/30 bg-[#00FF88]/10 px-4 py-3 text-sm text-[#00FF88]">
-              Always Online 24/7 — Your WhatsApp bot stays connected and keeps replying automatically even if your
-              phone, app, or browser goes offline.
+              Always Online 24/7 — Confirmed by worker. Your WhatsApp bot stays connected and keeps replying
+              automatically even if your phone, app, or browser goes offline.
             </div>
             <div className="grid grid-cols-1 gap-4 border-b border-white/10 pb-5 sm:grid-cols-4">
               <div>
@@ -297,9 +428,7 @@ export default function WhatsAppConnectCard({ onConnectedChange }: { onConnected
                 <p className="mt-1 text-base font-medium text-white">
                   {wa?.accountName || (wa?.phoneNumber ? `+${wa.phoneNumber}` : 'Linked Device')}
                 </p>
-                {wa?.phoneNumber && (
-                  <p className="font-mono text-xs text-zinc-400">+{wa.phoneNumber}</p>
-                )}
+                {wa?.phoneNumber && <p className="font-mono text-xs text-zinc-400">+{wa.phoneNumber}</p>}
               </div>
               <div>
                 <p className="text-xs text-zinc-400">Connection Method</p>
@@ -309,13 +438,13 @@ export default function WhatsAppConnectCard({ onConnectedChange }: { onConnected
               </div>
               <div>
                 <p className="text-xs text-zinc-400">Last Connected</p>
-                <p className="mt-1 font-mono text-xs sm:text-sm tabular-nums text-zinc-200">
+                <p className="mt-1 font-mono text-xs tabular-nums text-zinc-200 sm:text-sm">
                   {wa?.lastConnectedAt ? new Date(wa.lastConnectedAt).toLocaleString() : '—'}
                 </p>
               </div>
               <div>
                 <p className="text-xs text-zinc-400">Last Activity</p>
-                <p className="mt-1 font-mono text-xs sm:text-sm tabular-nums text-[#00FF88]">
+                <p className="mt-1 font-mono text-xs tabular-nums text-[#00FF88] sm:text-sm">
                   {wa?.lastActivityAt ? new Date(wa.lastActivityAt).toLocaleString() : 'Online and ready 24/7'}
                 </p>
               </div>
@@ -326,7 +455,7 @@ export default function WhatsAppConnectCard({ onConnectedChange }: { onConnected
                 type="button"
                 onClick={handleReconnect}
                 disabled={busy}
-                className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl border border-white/15 bg-black/50 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:border-[#00FF88] disabled:opacity-50"
+                className="inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap rounded-xl border border-white/15 bg-black/50 px-4 py-2 text-xs font-semibold text-white transition-colors hover:border-[#00FF88] disabled:opacity-50"
               >
                 <RefreshCw className="h-3.5 w-3.5" /> Reconnect Bot
               </button>
@@ -334,7 +463,7 @@ export default function WhatsAppConnectCard({ onConnectedChange }: { onConnected
                 type="button"
                 onClick={handleDisconnect}
                 disabled={busy}
-                className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl border border-red-900/60 bg-red-950/30 px-4 py-2.5 text-xs font-semibold text-red-400 transition-colors hover:bg-red-950/60 disabled:opacity-50"
+                className="inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap rounded-xl border border-red-900/60 bg-red-950/30 px-4 py-2 text-xs font-semibold text-red-400 transition-colors hover:bg-red-950/60 disabled:opacity-50"
               >
                 <Power className="h-3.5 w-3.5" /> Disconnect WhatsApp
               </button>
@@ -345,25 +474,171 @@ export default function WhatsAppConnectCard({ onConnectedChange }: { onConnected
             <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-white/10 bg-black/50 p-1.5">
               <button
                 type="button"
-                onClick={() => setMethod('qr')}
-                className={`flex items-center justify-center gap-2 whitespace-nowrap rounded-lg py-2.5 text-xs font-semibold transition-colors ${
+                onClick={() => {
+                  setMethod('pairing_code');
+                  setError('');
+                }}
+                className={`flex min-h-[42px] items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
+                  method === 'pairing_code' ? 'bg-[#00FF88] text-black' : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                <Smartphone className="h-3.5 w-3.5" /> Pair With Code
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMethod('qr');
+                  setError('');
+                }}
+                className={`flex min-h-[42px] items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
                   method === 'qr' ? 'bg-[#00FF88] text-black' : 'text-zinc-400 hover:text-white'
                 }`}
               >
                 <QrCode className="h-3.5 w-3.5" /> Scan QR Code
               </button>
-              <button
-                type="button"
-                onClick={() => setMethod('pairing_code')}
-                className={`flex items-center justify-center gap-2 whitespace-nowrap rounded-lg py-2.5 text-xs font-semibold transition-colors ${
-                  method === 'pairing_code' ? 'bg-[#00FF88] text-black' : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                <Smartphone className="h-3.5 w-3.5" /> Pair With Phone Number
-              </button>
             </div>
 
-            {method === 'qr' ? (
+            {method === 'pairing_code' ? (
+              <div className="space-y-4">
+                <div className="flex flex-col gap-3 sm:flex-row">
+                  <div className="flex-1">
+                    <input
+                      type="tel"
+                      inputMode="tel"
+                      placeholder="WhatsApp number with country code (e.g. 254712345678)"
+                      value={phoneInput}
+                      onChange={(e) => setPhoneInput(e.target.value)}
+                      className="glass-input min-h-[44px] w-full rounded-xl px-4 py-2.5 font-mono text-sm text-white placeholder:text-zinc-600"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busy || (cooldownLeftSec > 0 && !pairingExpired && wa?.status !== 'error')}
+                    onClick={() => void startConnect('pairing_code')}
+                    className="neon-glow-btn inline-flex min-h-[44px] items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#00FF88] px-5 py-2.5 text-xs font-semibold text-black transition-opacity hover:opacity-90 disabled:opacity-50"
+                  >
+                    {busy ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" /> Requesting code...
+                      </>
+                    ) : pairingExpired ? (
+                      <>
+                        <RefreshCw className="h-3.5 w-3.5" /> Regenerate Expired Code
+                      </>
+                    ) : wa?.pairingCode ? (
+                      <>
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        {cooldownLeftSec > 0 ? `Regenerate (${cooldownLeftSec}s)` : 'Regenerate Code'}
+                      </>
+                    ) : (
+                      'Pair using code'
+                    )}
+                  </button>
+                  {isPendingHandshake && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleDisconnect}
+                      className="inline-flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-red-900/60 bg-red-950/30 px-4 py-2.5 text-xs font-semibold text-red-400 transition-colors hover:bg-red-950/60 disabled:opacity-50"
+                    >
+                      <Power className="h-3.5 w-3.5" /> Cancel
+                    </button>
+                  )}
+                </div>
+
+                {(wa?.status === 'initializing' || wa?.status === 'connecting') && !wa?.pairingCode && (
+                  <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-white/10 bg-black/60 p-6 text-xs text-zinc-300">
+                    <Loader2 className="h-6 w-6 animate-spin text-[#00FF88]" />
+                    <span>Requesting real 8-character pairing code from cloud worker...</span>
+                  </div>
+                )}
+
+                {wa?.pairingCode && (
+                  <div
+                    className={`rounded-xl border p-4 sm:p-5 ${
+                      pairingExpired
+                        ? 'border-amber-600/50 bg-amber-950/20'
+                        : 'border-[#00FF88]/40 bg-black/65'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+                      <span className="text-xs font-semibold text-zinc-200">
+                        {pairingExpired ? 'Pairing Code Expired' : 'Genuine WhatsApp Pairing Code'}
+                      </span>
+                      <div className="flex items-center gap-2.5">
+                        <span
+                          className={`font-mono text-xs tabular-nums ${
+                            pairingExpired ? 'font-semibold text-amber-300' : 'text-zinc-400'
+                          }`}
+                        >
+                          {pairingLeftSec > 0 ? `Expires in ${pairingLeftSec}s` : 'Expired'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void tryCopyCode(wa.pairingCode || '', false)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.05] px-2.5 py-1 text-[11px] font-medium text-[#00FF88] hover:border-[#00FF88]"
+                        >
+                          {copiedCode ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                          {copiedCode ? 'Copied' : 'Copy Code'}
+                        </button>
+                      </div>
+                    </div>
+
+                    <p
+                      className={`my-4 text-center font-mono text-3xl font-bold tracking-[0.22em] select-all sm:text-4xl ${
+                        pairingExpired ? 'text-zinc-500 line-through' : 'text-[#00FF88]'
+                      }`}
+                    >
+                      {wa.pairingCode}
+                    </p>
+
+                    {autoCopyHint && (
+                      <p className="mb-3 text-center text-[11px] text-[#00FF88]">{autoCopyHint}</p>
+                    )}
+
+                    <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-center">
+                      {!pairingExpired ? (
+                        <a
+                          href={whatsappDeepLink}
+                          onClick={handleOpenWhatsApp}
+                          className="neon-glow-btn inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#00FF88] px-5 py-2.5 text-xs font-bold tracking-wide text-black"
+                        >
+                          <ExternalLink className="h-4 w-4" /> OPEN WHATSAPP
+                        </a>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void startConnect('pairing_code')}
+                          className="neon-glow-btn inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#00FF88] px-5 py-2.5 text-xs font-bold text-black disabled:opacity-50"
+                        >
+                          <RefreshCw className="h-4 w-4" /> Generate Fresh Code
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setMethod('qr')}
+                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2.5 text-xs font-semibold text-zinc-200 hover:border-[#00A3FF] hover:text-[#00A3FF]"
+                      >
+                        <QrCode className="h-3.5 w-3.5" /> Use QR Fallback Instead
+                      </button>
+                    </div>
+
+                    {openAppNotice && (
+                      <p className="mt-3 rounded-lg border border-[#00A3FF]/30 bg-[#00A3FF]/10 px-3 py-2 text-[11px] text-[#00A3FF]">
+                        {openAppNotice}
+                      </p>
+                    )}
+
+                    <ol className="mt-4 space-y-1.5 border-t border-white/10 pt-3 text-xs text-zinc-300">
+                      <li>1. Open WhatsApp on your phone → Settings → <strong className="text-white">Linked Devices</strong></li>
+                      <li>2. Tap <strong className="text-white">Link a Device</strong> → tap <strong className="text-[#00FF88]">Link with phone number instead</strong></li>
+                      <li>3. Paste or enter the code above — status will switch to Connected automatically once the worker confirms.</li>
+                    </ol>
+                  </div>
+                )}
+              </div>
+            ) : (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <p className="text-xs text-zinc-400">
@@ -373,22 +648,22 @@ export default function WhatsAppConnectCard({ onConnectedChange }: { onConnected
                     {qrActive || wa?.status === 'waiting_qr' || wa?.status === 'initializing' ? (
                       <button
                         type="button"
-                        disabled={busy}
-                        onClick={() => startConnect('qr')}
-                        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#00FF88]/50 bg-[#00FF88]/10 px-4 py-2 text-xs font-semibold text-[#00FF88] transition-colors hover:bg-[#00FF88] hover:text-black disabled:opacity-50"
+                        disabled={busy || (cooldownLeftSec > 0 && qrLeftSec > 0)}
+                        onClick={() => void startConnect('qr')}
+                        className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#00FF88]/50 bg-[#00FF88]/10 px-4 py-2 text-xs font-semibold text-[#00FF88] transition-colors hover:bg-[#00FF88] hover:text-black disabled:opacity-50"
                       >
                         <RefreshCw className={`h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} />
-                        {busy ? 'Refreshing...' : 'Refresh QR code'}
+                        {busy ? 'Refreshing...' : cooldownLeftSec > 0 && qrLeftSec > 0 ? `Refresh (${cooldownLeftSec}s)` : 'Refresh QR code'}
                       </button>
                     ) : (
                       <button
                         type="button"
                         disabled={busy}
-                        onClick={() => startConnect('qr')}
-                        className="neon-glow-btn inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#00FF88] px-4 py-2 text-xs font-semibold text-black disabled:opacity-50"
+                        onClick={() => void startConnect('qr')}
+                        className="neon-glow-btn inline-flex min-h-[42px] items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#00FF88] px-4 py-2 text-xs font-semibold text-black disabled:opacity-50"
                       >
                         <QrCode className="h-3.5 w-3.5" />
-                        {busy ? 'Connecting...' : 'Connect WhatsApp'}
+                        {busy ? 'Connecting...' : 'Generate Live QR'}
                       </button>
                     )}
 
@@ -397,9 +672,9 @@ export default function WhatsAppConnectCard({ onConnectedChange }: { onConnected
                         type="button"
                         disabled={busy}
                         onClick={handleDisconnect}
-                        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-red-900/60 bg-red-950/30 px-3.5 py-2 text-xs font-semibold text-red-400 transition-colors hover:bg-red-950/60 disabled:opacity-50"
+                        className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-red-900/60 bg-red-950/30 px-3.5 py-2 text-xs font-semibold text-red-400 transition-colors hover:bg-red-950/60 disabled:opacity-50"
                       >
-                        <Power className="h-3.5 w-3.5" /> Disconnect WhatsApp
+                        <Power className="h-3.5 w-3.5" /> Cancel
                       </button>
                     )}
                   </div>
@@ -408,79 +683,20 @@ export default function WhatsAppConnectCard({ onConnectedChange }: { onConnected
                 {(wa?.status === 'initializing' || wa?.status === 'connecting') && !qrActive && (
                   <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-white/10 bg-black/60 p-8 text-xs text-zinc-400">
                     <Loader2 className="h-6 w-6 animate-spin text-[#00FF88]" />
-                    <span>Initializing WhatsApp session & requesting live QR code...</span>
+                    <span>Initializing WhatsApp session &amp; requesting live QR code...</span>
                   </div>
                 )}
 
                 {wa?.qrDataUrl && (
                   <div className="flex flex-col items-center gap-3 rounded-xl border border-[#00FF88]/30 bg-black/60 p-5">
-                    <div className="rounded-xl bg-white p-3 shadow-lg">
+                    <div className={`rounded-xl bg-white p-3 shadow-lg ${!qrActive ? 'opacity-40 grayscale' : ''}`}>
                       <img src={wa.qrDataUrl} alt="WhatsApp Link QR Code" className="h-52 w-52" />
                     </div>
-                    <p className="font-mono text-xs tabular-nums text-zinc-300">
+                    <p className={`font-mono text-xs tabular-nums ${qrActive ? 'text-zinc-300' : 'font-semibold text-amber-300'}`}>
                       {qrLeftSec > 0
                         ? `Waiting for QR scan · expires in ${qrLeftSec}s`
-                        : 'QR expired — click Refresh QR code above'}
+                        : 'QR expired — tap Refresh QR code above or switch to Phone Pairing'}
                     </p>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <div className="flex flex-col gap-3 sm:flex-row">
-                  <input
-                    type="tel"
-                    placeholder="WhatsApp number with country code (e.g. 254712345678)"
-                    value={phoneInput}
-                    onChange={(e) => setPhoneInput(e.target.value)}
-                    className="glass-input flex-1 rounded-xl px-4 py-2.5 font-mono text-sm text-white placeholder:text-zinc-600"
-                  />
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => startConnect('pairing_code')}
-                    className="neon-glow-btn whitespace-nowrap rounded-xl bg-[#00FF88] px-5 py-2.5 text-xs font-semibold text-black transition-opacity hover:opacity-90 disabled:opacity-50"
-                  >
-                    {busy ? 'Requesting...' : wa?.pairingCode ? 'Regenerate Code' : 'Connect WhatsApp'}
-                  </button>
-                  {isPendingHandshake && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={handleDisconnect}
-                      className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-red-900/60 bg-red-950/30 px-4 py-2.5 text-xs font-semibold text-red-400 transition-colors hover:bg-red-950/60 disabled:opacity-50"
-                    >
-                      <Power className="h-3.5 w-3.5" /> Disconnect WhatsApp
-                    </button>
-                  )}
-                </div>
-
-                {wa?.pairingCode && (
-                  <div className="rounded-xl border border-[#00FF88]/40 bg-black/60 p-5">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
-                      <span className="text-xs font-medium text-zinc-300">Your WhatsApp Pairing Code</span>
-                      <div className="flex items-center gap-3">
-                        <span className="font-mono text-xs tabular-nums text-zinc-400">
-                          {pairingLeftSec > 0 ? `Expires in ${pairingLeftSec}s` : 'Expired — tap Regenerate Code'}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => void copyPairingCode(wa.pairingCode || '')}
-                          className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.05] px-2.5 py-1 text-[11px] font-medium text-[#00FF88] hover:border-[#00FF88]"
-                        >
-                          {copiedCode ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                          {copiedCode ? 'Copied' : 'Copy'}
-                        </button>
-                      </div>
-                    </div>
-                    <p className="my-4 text-center font-mono text-3xl font-bold tracking-[0.25em] text-[#00FF88]">
-                      {wa.pairingCode}
-                    </p>
-                    <ol className="space-y-1.5 text-xs text-zinc-300">
-                      <li>1. Open WhatsApp on your phone → Settings → Linked Devices</li>
-                      <li>2. Tap Link a Device → Link with phone number instead</li>
-                      <li>3. Enter the code above and wait a few seconds for Connected status</li>
-                    </ol>
                   </div>
                 )}
               </div>
@@ -491,9 +707,9 @@ export default function WhatsAppConnectCard({ onConnectedChange }: { onConnected
                 <button
                   type="button"
                   onClick={handleReconnect}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/50 px-3.5 py-2 text-xs font-semibold text-white hover:border-[#00FF88]"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/15 bg-black/50 px-3.5 py-2 text-xs font-semibold text-white hover:border-[#00FF88]"
                 >
-                  <RefreshCw className="h-3.5 w-3.5" /> Reconnect Session
+                  <RefreshCw className="h-3.5 w-3.5" /> Reconnect Existing Session
                 </button>
               </div>
             )}
@@ -507,8 +723,81 @@ export default function WhatsAppConnectCard({ onConnectedChange }: { onConnected
         )}
       </section>
 
+      {/* Lightweight Capability Registry (Honest Worker Support Matrix) */}
+      <section className="glass-card rounded-2xl p-4 sm:p-5">
+        <button
+          type="button"
+          onClick={() => setShowCapabilities((v) => !v)}
+          className="flex w-full items-center justify-between gap-3 text-left"
+        >
+          <div>
+            <h3 className="flex items-center gap-2 font-display text-sm font-semibold text-white">
+              <ShieldCheck className="h-4 w-4 text-[#00A3FF]" /> WhatsApp Feature Capability Registry
+            </h3>
+            <p className="mt-0.5 text-xs text-zinc-400">
+              Transparent support status for the connected external Baileys worker (no simulated features).
+            </p>
+          </div>
+          <span className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-3 py-1.5 text-xs font-semibold text-zinc-200">
+            {showCapabilities ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+            {showCapabilities ? 'Hide' : 'Inspect'}
+          </span>
+        </button>
+
+        {showCapabilities && (
+          <div className="mt-4 space-y-3 border-t border-white/10 pt-4">
+            <div className="flex flex-wrap gap-1.5 text-xs">
+              {(
+                [
+                  { id: 'ALL', label: 'All Capabilities' },
+                  { id: 'SUPPORTED', label: 'Supported' },
+                  { id: 'PARTIALLY_SUPPORTED', label: 'Partially Supported' },
+                  { id: 'UNSUPPORTED', label: 'Requires Worker Support' },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setCapFilter(f.id)}
+                  className={`rounded-lg px-3 py-1.5 font-medium transition-colors ${
+                    capFilter === f.id
+                      ? 'bg-[#00FF88] font-semibold text-black'
+                      : 'border border-white/10 bg-black/45 text-zinc-300 hover:border-white/25'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {filteredCaps.map((cap) => {
+                const badge = formatCapabilityBadge(cap.support);
+                return (
+                  <div
+                    key={cap.id}
+                    className="rounded-xl border border-white/10 bg-black/45 p-3 text-xs"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="font-mono text-[10px] uppercase text-zinc-500">{cap.category}</span>
+                        <p className="font-semibold text-white">{cap.feature}</p>
+                      </div>
+                      <span className={`shrink-0 rounded-md border px-2 py-0.5 font-mono text-[10px] ${badge.cls}`}>
+                        {badge.label}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 leading-relaxed text-zinc-400">{cap.notes}</p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </section>
+
       {/* Step-by-step Help Guide */}
-      <div className="glass-card rounded-2xl p-4 sm:p-5 text-sm text-zinc-400">
+      <div className="glass-card rounded-2xl p-4 text-sm text-zinc-400 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="flex items-center gap-1.5 font-semibold text-white">
             <HelpCircle className="h-4 w-4 text-[#00FF88]" /> Quick Linking Tips
@@ -523,9 +812,9 @@ export default function WhatsAppConnectCard({ onConnectedChange }: { onConnected
           </a>
         </div>
         <ol className="mt-3 grid gap-2.5 text-sm sm:grid-cols-3">
-          <li>1. Click Connect WhatsApp to generate a live QR code (or switch to Phone Number pairing).</li>
-          <li>2. On your phone open WhatsApp → Settings → Linked Devices → Link a Device.</li>
-          <li>3. Scan the QR code. Your Free Plan is active from signup and your bot stays online 24/7 even when your phone goes offline.</li>
+          <li>1. Enter your phone number and click Pair using code (or switch to QR scan).</li>
+          <li>2. Tap OPEN WHATSAPP → Linked Devices → Link a Device → Link with phone number instead.</li>
+          <li>3. Your Free Plan is active from signup and your bot stays online 24/7 even when your phone goes offline.</li>
         </ol>
       </div>
     </div>
