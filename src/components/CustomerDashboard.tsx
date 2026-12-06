@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -8,6 +8,7 @@ import {
   CreditCard,
   ExternalLink,
   FileText,
+  Loader2,
   LogOut,
   MessageCircle,
   MessageSquare,
@@ -30,20 +31,25 @@ import {
   type BotCompletionSummary,
   type PersonalityStudioConfig,
 } from '../../shared/botTypes';
+import { useWorkerRealtime, type WorkerRealtimeEvent } from '../hooks/useWorkerRealtime';
 import { apiFetch } from '../lib/api';
 import { readLocalDraft, writeLocalDraft } from '../lib/draftStorage';
 import type { SessionUser } from './AuthView';
-import BotCreatorStudio from './BotCreatorStudio';
-import BotPlayground, { type SavedPersonalityVersion } from './BotPlayground';
-import KnowledgeBaseManager, { type KnowledgeDocCard } from './KnowledgeBaseManager';
+import type { SavedPersonalityVersion } from './BotPlayground';
+import type { KnowledgeDocCard } from './KnowledgeBaseManager';
+import { CompactListSkeleton, CustomerWorkspaceSkeleton } from './LoadingSkeletons';
 import MobileBottomNav from './MobileBottomNav';
-import NeonBootLoader from './NeonBootLoader';
 import PersonalityStudio from './PersonalityStudio';
 import { PWAInstallButton } from './PWAInstallButton';
 import TextSizeControl from './TextSizeControl';
-import TrainingChatPanel from './TrainingChatPanel';
 import WhatsAppConnectCard from './WhatsAppConnectCard';
 import bot3dBackdrop from '../assets/images/bot_3d_backdrop_1795944356076.jpg';
+
+const BotCreatorStudio = lazy(() => import('./BotCreatorStudio'));
+const BotPlayground = lazy(() => import('./BotPlayground'));
+const KnowledgeBaseManager = lazy(() => import('./KnowledgeBaseManager'));
+const TrainingChatPanel = lazy(() => import('./TrainingChatPanel'));
+const WhatsAppToolsPanel = lazy(() => import('./WhatsAppToolsPanel'));
 
 interface Plan {
   id: string;
@@ -234,17 +240,41 @@ export default function CustomerDashboard({
   onOpenAdmin?: () => void;
 }) {
   const tabKey = `ub_cust_tab_${user.id}`;
+  const workspaceCacheKey = `ub_cust_cache_${user.id}`;
   const personalityDraftKey = `ub_cust_personality_${user.id}`;
   const surveyDraftKey = `ub_cust_survey_${user.id}`;
   const miscDraftKey = `ub_cust_misc_${user.id}`;
+
+  const cachedWorkspace = useMemo(
+    () =>
+      readLocalDraft<{
+        waStatus?: string;
+        subStatus?: string;
+        subEnd?: string | null;
+        models?: AiModel[];
+        activeProviderCount?: number;
+        builtInAiReady?: boolean;
+        personaPresets?: PersonaPreset[];
+        knowledgeDocs?: KnowledgeDocCard[];
+        versions?: SavedPersonalityVersion[];
+        recentMessages?: RecentMessage[];
+        plans?: Plan[];
+        payments?: PaymentItem[];
+        lipwaConfigured?: boolean;
+      }>(workspaceCacheKey)?.data,
+    [workspaceCacheKey]
+  );
 
   const [tab, setTab] = useState<TabKey>(() => {
     const saved = readLocalDraft<TabKey>(tabKey)?.data;
     return saved && ['whatsapp', 'ai', 'train', 'activity', 'billing'].includes(saved) ? saved : 'whatsapp';
   });
+  const [waSubView, setWaSubView] = useState<'device' | 'tools'>('device');
   const [aiSubView, setAiSubView] = useState<'studio' | 'creator' | 'playground'>('studio');
   const [trainSubView, setTrainSubView] = useState<'chat' | 'knowledge' | 'survey'>('chat');
-  const [loadingWorkspace, setLoadingWorkspace] = useState(true);
+  const [loadingWorkspace, setLoadingWorkspace] = useState(() => !cachedWorkspace);
+  const [refreshingWorkspace, setRefreshingWorkspace] = useState(false);
+  const [toolsRefreshNonce, setToolsRefreshNonce] = useState(0);
 
   const [botName, setBotName] = useState(user.role === 'admin' ? 'Ultimate Bot 999' : 'Ultimate Bot');
   const [personaPreset, setPersonaPreset] = useState(
@@ -268,21 +298,21 @@ export default function CustomerDashboard({
     createDefaultPersonalityStudioConfig()
   );
 
-  const [personaPresets, setPersonaPresets] = useState<PersonaPreset[]>([]);
-  const [models, setModels] = useState<AiModel[]>([]);
-  const [activeProviderCount, setActiveProviderCount] = useState(0);
-  const [builtInAiReady, setBuiltInAiReady] = useState(false);
-  const [recentMessages, setRecentMessages] = useState<RecentMessage[]>([]);
+  const [personaPresets, setPersonaPresets] = useState<PersonaPreset[]>(cachedWorkspace?.personaPresets || []);
+  const [models, setModels] = useState<AiModel[]>(cachedWorkspace?.models || []);
+  const [activeProviderCount, setActiveProviderCount] = useState(cachedWorkspace?.activeProviderCount ?? 0);
+  const [builtInAiReady, setBuiltInAiReady] = useState(Boolean(cachedWorkspace?.builtInAiReady));
+  const [recentMessages, setRecentMessages] = useState<RecentMessage[]>(cachedWorkspace?.recentMessages || []);
   const [failedMessages, setFailedMessages] = useState<FailedMessageItem[]>([]);
   const [retryingFailedId, setRetryingFailedId] = useState<string | null>(null);
-  const [knowledgeDocs, setKnowledgeDocs] = useState<KnowledgeDocCard[]>([]);
-  const [savedVersions, setSavedVersions] = useState<SavedPersonalityVersion[]>([]);
-  const [plans, setPlans] = useState<Plan[]>([]);
-  const [paymentHistory, setPaymentHistory] = useState<PaymentItem[]>([]);
-  const [lipwaConfigured, setLipwaConfigured] = useState(false);
+  const [knowledgeDocs, setKnowledgeDocs] = useState<KnowledgeDocCard[]>(cachedWorkspace?.knowledgeDocs || []);
+  const [savedVersions, setSavedVersions] = useState<SavedPersonalityVersion[]>(cachedWorkspace?.versions || []);
+  const [plans, setPlans] = useState<Plan[]>(cachedWorkspace?.plans || []);
+  const [paymentHistory, setPaymentHistory] = useState<PaymentItem[]>(cachedWorkspace?.payments || []);
+  const [lipwaConfigured, setLipwaConfigured] = useState(Boolean(cachedWorkspace?.lipwaConfigured));
 
-  const [subStatus, setSubStatus] = useState('active');
-  const [subEnd, setSubEnd] = useState<string | null>(null);
+  const [subStatus, setSubStatus] = useState(cachedWorkspace?.subStatus || 'active');
+  const [subEnd, setSubEnd] = useState<string | null>(cachedWorkspace?.subEnd ?? null);
 
   const [savingConfig, setSavingConfig] = useState(false);
   const [autoSaveState, setAutoSaveState] = useState<'idle' | 'saving' | 'saved' | 'offline'>('idle');
@@ -358,14 +388,15 @@ export default function CustomerDashboard({
   const [summarizingJid, setSummarizingJid] = useState<string | null>(null);
   const [showContactRules, setShowContactRules] = useState(false);
   const [msgError, setMsgError] = useState('');
-  const [waStatus, setWaStatus] = useState<string>('disconnected');
+  const [waStatus, setWaStatus] = useState<string>(cachedWorkspace?.waStatus || 'disconnected');
 
   // Billing state
   const [mpesaPhone, setMpesaPhone] = useState(initialMiscDraft?.mpesaPhone || user.phone || '');
   const [payNotice, setPayNotice] = useState('');
   const [payingPlanId, setPayingPlanId] = useState<string | null>(null);
   const payPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const hydratedRef = useRef(false);
+  const hydratedRef = useRef(Boolean(cachedWorkspace));
+  const ensuredOnMountRef = useRef(false);
   const lastSavedJsonRef = useRef('');
 
   const stopPayPoll = useCallback(() => {
@@ -378,6 +409,7 @@ export default function CustomerDashboard({
   useEffect(() => stopPayPoll, [stopPayPoll]);
 
   const loadWorkspace = useCallback(async () => {
+    setRefreshingWorkspace(true);
     try {
       const [botData, payData] = await Promise.all([
         apiFetch<{
@@ -400,7 +432,7 @@ export default function CustomerDashboard({
             emergencyStop: boolean;
             personalityStudio?: PersonalityStudioConfig;
           };
-          connection?: { status: string };
+          connection?: { status: string; lastActivityAt?: string | null };
           subscription: { status: string; trialEndsAt: string | null; currentPeriodEnd: string | null };
           models: AiModel[];
           activeProviderCount: number;
@@ -501,6 +533,39 @@ export default function CustomerDashboard({
         setSubStatus(sub.status);
         setSubEnd(sub.currentPeriodEnd || sub.trialEndsAt);
       }
+
+      writeLocalDraft(
+        workspaceCacheKey,
+        {
+          waStatus: botData.connection?.status,
+          subStatus: sub?.status,
+          subEnd: sub?.currentPeriodEnd || sub?.trialEndsAt || null,
+          models: botData.models || [],
+          activeProviderCount: botData.activeProviderCount ?? 0,
+          builtInAiReady: Boolean(botData.builtInAiReady),
+          personaPresets: botData.personaPresets || [],
+          knowledgeDocs: (botData.knowledgeDocs || []).slice(0, 20),
+          versions: (botData.versions || []).slice(0, 12),
+          recentMessages: (botData.recentMessages || []).slice(0, 30),
+          plans: payData.plans || [],
+          payments: (payData.payments || []).slice(0, 20),
+          lipwaConfigured: payData.lipwaConfigured,
+        },
+        false
+      );
+
+      if (!ensuredOnMountRef.current && botData.connection?.status) {
+        const lastActMs = botData.connection.lastActivityAt
+          ? Date.parse(botData.connection.lastActivityAt)
+          : 0;
+        const stale = !lastActMs || Date.now() - lastActMs > 90_000;
+        if (botData.connection.status === 'reconnecting' || (botData.connection.status === 'connected' && stale)) {
+          ensuredOnMountRef.current = true;
+          void apiFetch('/api/whatsapp/channel/ensure', { method: 'POST' }).catch(() => {});
+        } else {
+          ensuredOnMountRef.current = true;
+        }
+      }
     } catch {
       // Offline reload fallback: restore local personality draft even when network is unreachable
       const cached = readLocalDraft<PersonalityPayload>(personalityDraftKey);
@@ -528,8 +593,9 @@ export default function CustomerDashboard({
     } finally {
       hydratedRef.current = true;
       setLoadingWorkspace(false);
+      setRefreshingWorkspace(false);
     }
-  }, [personalityDraftKey, user.role]);
+  }, [personalityDraftKey, user.role, workspaceCacheKey]);
 
   const loadMessages = useCallback(async () => {
     try {
@@ -546,18 +612,49 @@ export default function CustomerDashboard({
     }
   }, []);
 
+  const handleRealtimeEvent = useCallback(
+    (event: WorkerRealtimeEvent) => {
+      const eventType = event.type;
+      if (eventType === 'connection.update' || eventType === 'session.ready') {
+        void loadWorkspace();
+      }
+      if (
+        eventType === 'message.inbound' ||
+        eventType === 'message.outbound' ||
+        eventType === 'message.retry'
+      ) {
+        void loadMessages();
+      }
+      if (
+        eventType === 'contact.updated' ||
+        eventType === 'status.received' ||
+        eventType === 'queue.updated' ||
+        eventType === 'settings.updated'
+      ) {
+        setToolsRefreshNonce((n) => n + 1);
+      }
+    },
+    [loadMessages, loadWorkspace]
+  );
+
+  const { wsState } = useWorkerRealtime({
+    enabled: tab === 'whatsapp' || tab === 'activity' || waStatus === 'connected',
+    onEvent: handleRealtimeEvent,
+  });
+  const wsLive = wsState === 'live';
+
   useEffect(() => {
     void loadWorkspace();
   }, [loadWorkspace]);
 
-  // Live WhatsApp message streaming poll (faster on WhatsApp & Messages tabs)
+  // Live WhatsApp message streaming poll (faster when WS isn't connected)
   useEffect(() => {
-    const intervalMs = tab === 'whatsapp' || tab === 'activity' ? 3000 : 10000;
+    const intervalMs = wsLive ? 15000 : tab === 'whatsapp' || tab === 'activity' ? 3500 : 12000;
     const timer = setInterval(() => {
       void loadMessages();
     }, intervalMs);
     return () => clearInterval(timer);
-  }, [loadMessages, tab]);
+  }, [loadMessages, tab, wsLive]);
 
   // Persist active tab locally
   useEffect(() => {
@@ -989,13 +1086,8 @@ export default function CustomerDashboard({
     }
   }
 
-  if (loadingWorkspace) {
-    return (
-      <NeonBootLoader
-        label="Loading your workspace..."
-        sublabel="Syncing WhatsApp status, notes, and billing"
-      />
-    );
+  if (loadingWorkspace && !hydratedRef.current) {
+    return <CustomerWorkspaceSkeleton />;
   }
 
   const navItems: Array<{ key: TabKey; label: string; shortLabel: string; icon: React.ReactNode }> = [
@@ -1100,6 +1192,7 @@ export default function CustomerDashboard({
         <img
           src={bot3dBackdrop}
           alt=""
+          decoding="async"
           className="h-full w-full object-cover object-center opacity-[0.09] mix-blend-screen"
         />
         <div className="absolute inset-0 bg-gradient-to-b from-black/70 via-black/75 to-black" />
@@ -1204,6 +1297,12 @@ export default function CustomerDashboard({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
+            {refreshingWorkspace && (
+              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-zinc-400">
+                <Loader2 className="h-3 w-3 animate-spin text-[#00FF88]" />
+                <span className="hidden sm:inline">Syncing...</span>
+              </span>
+            )}
             <div className="sm:hidden">
               <TextSizeControl compact />
             </div>
@@ -1315,84 +1414,130 @@ export default function CustomerDashboard({
           </section>
 
           {tab === 'whatsapp' && (
-            <div className="space-y-6">
-              <WhatsAppConnectCard
-                onConnectedChange={() => {
-                  void loadWorkspace();
-                  void loadMessages();
-                }}
-              />
-
-              {/* Live WhatsApp Messages Preview right inside WhatsApp Link tab */}
-              <section className="glass-card rounded-2xl p-6">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3.5">
-                  <div>
-                    <h3 className="flex items-center gap-2 font-display text-sm font-semibold text-white">
-                      <MessageCircle className="h-4 w-4 text-[#00FF88]" /> Live WhatsApp Messages (
-                      {recentMessages.length})
-                    </h3>
-                    <p className="mt-0.5 text-xs text-zinc-400">
-                      Incoming chats and bot replies appear here automatically in real time.
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void loadMessages()}
-                      className="rounded-lg border border-white/10 bg-black/50 p-2 text-zinc-300 hover:border-[#00FF88] hover:text-[#00FF88]"
-                      aria-label="Refresh live messages"
-                    >
-                      <RefreshCw className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTab('activity')}
-                      className="rounded-xl border border-[#00FF88]/40 bg-[#00FF88]/10 px-3.5 py-1.5 text-xs font-semibold text-[#00FF88] hover:bg-[#00FF88] hover:text-black"
-                    >
-                      Open Inbox &amp; Reply
-                    </button>
-                  </div>
+            <div className="space-y-5">
+              <div className="glass-card flex flex-wrap items-center justify-between gap-3 rounded-2xl p-2 sm:p-2.5">
+                <div className="flex flex-wrap gap-1.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setWaSubView('device')}
+                    className={`min-h-[38px] whitespace-nowrap rounded-xl px-4 py-2 font-semibold transition-colors ${
+                      waSubView === 'device'
+                        ? 'bg-[#00FF88] text-black'
+                        : 'text-zinc-300 hover:bg-white/[0.05] hover:text-white'
+                    }`}
+                  >
+                    Device Link &amp; Live Feed
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWaSubView('tools')}
+                    className={`min-h-[38px] whitespace-nowrap rounded-xl px-4 py-2 font-semibold transition-colors ${
+                      waSubView === 'tools'
+                        ? 'bg-[#00FF88] text-black'
+                        : 'text-zinc-300 hover:bg-white/[0.05] hover:text-white'
+                    }`}
+                  >
+                    Contacts, Status &amp; Rules
+                  </button>
                 </div>
+                <span className={`px-2 font-mono text-[11px] ${wsLive ? 'text-[#00FF88]' : 'text-zinc-400'}`}>
+                  {wsLive ? 'Live WebSocket Active' : 'Auto-Sync Active'}
+                </span>
+              </div>
 
-                {recentMessages.length === 0 ? (
-                  <p className="py-6 text-center text-xs text-zinc-500">
-                    No WhatsApp messages logged yet. Once linked, any incoming chat or bot reply will show up here automatically.
-                  </p>
-                ) : (
-                  <div className="mt-4 space-y-2.5">
-                    {recentMessages.slice(0, 5).map((m) => {
-                      const who = formatContactLabel(m.remoteJid);
-                      return (
-                        <div
-                          key={m.id}
-                          onClick={() => {
-                            setSelectedContact(m.remoteJid);
-                            setTab('activity');
-                          }}
-                          className="flex cursor-pointer flex-wrap items-start justify-between gap-2 rounded-xl border border-white/10 bg-black/45 px-4 py-3 text-xs transition-colors hover:border-[#00FF88]/40"
+              {waSubView === 'device' ? (
+                <>
+                  <WhatsAppConnectCard
+                    isLiveWs={wsLive}
+                    onConnectedChange={() => {
+                      void loadWorkspace();
+                      void loadMessages();
+                    }}
+                  />
+
+                  {/* Live WhatsApp Messages Preview right inside WhatsApp Link tab */}
+                  <section className="glass-card rounded-2xl p-6">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3.5">
+                      <div>
+                        <h3 className="flex items-center gap-2 font-display text-sm font-semibold text-white">
+                          <MessageCircle className="h-4 w-4 text-[#00FF88]" /> Live WhatsApp Messages (
+                          {recentMessages.length})
+                        </h3>
+                        <p className="mt-0.5 text-xs text-zinc-400">
+                          Incoming chats and bot replies appear here automatically in real time.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void loadMessages()}
+                          className="rounded-lg border border-white/10 bg-black/50 p-2 text-zinc-300 hover:border-[#00FF88] hover:text-[#00FF88]"
+                          aria-label="Refresh live messages"
                         >
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2">
-                              <span
-                                className={`font-mono text-[10px] font-semibold uppercase ${
-                                  m.direction === 'inbound' ? 'text-[#00A3FF]' : 'text-[#00FF88]'
-                                }`}
-                              >
-                                {m.direction === 'inbound' ? 'Inbound' : 'Bot Reply'}
+                          <RefreshCw className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setWaSubView('tools')}
+                          className="rounded-xl border border-white/15 bg-black/50 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-[#00A3FF] hover:text-[#00A3FF]"
+                        >
+                          Contacts &amp; Status
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTab('activity')}
+                          className="rounded-xl border border-[#00FF88]/40 bg-[#00FF88]/10 px-3.5 py-1.5 text-xs font-semibold text-[#00FF88] hover:bg-[#00FF88] hover:text-black"
+                        >
+                          Open Inbox &amp; Reply
+                        </button>
+                      </div>
+                    </div>
+
+                    {recentMessages.length === 0 ? (
+                      <p className="py-6 text-center text-xs text-zinc-500">
+                        No WhatsApp messages logged yet. Once linked, any incoming chat or bot reply will show up here automatically.
+                      </p>
+                    ) : (
+                      <div className="mt-4 space-y-2.5">
+                        {recentMessages.slice(0, 5).map((m) => {
+                          const who = formatContactLabel(m.remoteJid);
+                          return (
+                            <div
+                              key={m.id}
+                              onClick={() => {
+                                setSelectedContact(m.remoteJid);
+                                setTab('activity');
+                              }}
+                              className="flex cursor-pointer flex-wrap items-start justify-between gap-2 rounded-xl border border-white/10 bg-black/45 px-4 py-3 text-xs transition-colors hover:border-[#00FF88]/40"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-2">
+                                  <span
+                                    className={`font-mono text-[10px] font-semibold uppercase ${
+                                      m.direction === 'inbound' ? 'text-[#00A3FF]' : 'text-[#00FF88]'
+                                    }`}
+                                  >
+                                    {m.direction === 'inbound' ? 'Inbound' : 'Bot Reply'}
+                                  </span>
+                                  <span className="font-mono text-zinc-300">{who.label}</span>
+                                </div>
+                                <p className="mt-1 line-clamp-2 text-zinc-200">{m.content}</p>
+                              </div>
+                              <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-500">
+                                {new Date(m.createdAt).toLocaleTimeString()}
                               </span>
-                              <span className="font-mono text-zinc-300">{who.label}</span>
                             </div>
-                            <p className="mt-1 line-clamp-2 text-zinc-200">{m.content}</p>
-                          </div>
-                          <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-500">
-                            {new Date(m.createdAt).toLocaleTimeString()}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
+                </>
+              ) : (
+                <Suspense fallback={<CompactListSkeleton rows={4} />}>
+                  <WhatsAppToolsPanel refreshNonce={toolsRefreshNonce} />
+                </Suspense>
+              )}
             </div>
           )}
 
@@ -1485,43 +1630,47 @@ export default function CustomerDashboard({
               )}
 
               {aiSubView === 'creator' && (
-                <BotCreatorStudio
-                  currentProfile={{
-                    botName,
-                    tone,
-                    language,
-                    responseLength,
-                    systemPrompt,
-                    welcomeMessage,
-                    studio: personalityStudio,
-                  }}
-                  readyDocCount={knowledgeDocs.filter((d) => d.status === 'ready').length}
-                  onApplied={async () => {
-                    writeLocalDraft(personalityDraftKey, currentPersonalityPayload, false);
-                    await loadWorkspace();
-                  }}
-                  onGoToStudio={() => setAiSubView('studio')}
-                />
+                <Suspense fallback={<CompactListSkeleton rows={4} />}>
+                  <BotCreatorStudio
+                    currentProfile={{
+                      botName,
+                      tone,
+                      language,
+                      responseLength,
+                      systemPrompt,
+                      welcomeMessage,
+                      studio: personalityStudio,
+                    }}
+                    readyDocCount={knowledgeDocs.filter((d) => d.status === 'ready').length}
+                    onApplied={async () => {
+                      writeLocalDraft(personalityDraftKey, currentPersonalityPayload, false);
+                      await loadWorkspace();
+                    }}
+                    onGoToStudio={() => setAiSubView('studio')}
+                  />
+                </Suspense>
               )}
 
               {aiSubView === 'playground' && (
-                <BotPlayground
-                  commandPrefix={commandPrefix}
-                  readyDocCount={knowledgeDocs.filter((d) => d.status === 'ready').length}
-                  currentStudio={personalityStudio}
-                  currentTone={tone}
-                  currentResponseLength={responseLength}
-                  currentSystemPrompt={systemPrompt}
-                  versions={savedVersions}
-                  onApplyPresetOrVariant={(patch) => {
-                    if (patch.tone) setTone(patch.tone);
-                    if (patch.responseLength) setResponseLength(patch.responseLength);
-                    if (patch.studio) setPersonalityStudio(normalizePersonalityStudio(patch.studio));
-                    if (patch.systemPrompt) setSystemPrompt(patch.systemPrompt);
-                    setConfigNotice(`Loaded "${patch.label}" — autosaving in 2s.`);
-                  }}
-                  onSandboxTested={loadWorkspace}
-                />
+                <Suspense fallback={<CompactListSkeleton rows={4} />}>
+                  <BotPlayground
+                    commandPrefix={commandPrefix}
+                    readyDocCount={knowledgeDocs.filter((d) => d.status === 'ready').length}
+                    currentStudio={personalityStudio}
+                    currentTone={tone}
+                    currentResponseLength={responseLength}
+                    currentSystemPrompt={systemPrompt}
+                    versions={savedVersions}
+                    onApplyPresetOrVariant={(patch) => {
+                      if (patch.tone) setTone(patch.tone);
+                      if (patch.responseLength) setResponseLength(patch.responseLength);
+                      if (patch.studio) setPersonalityStudio(normalizePersonalityStudio(patch.studio));
+                      if (patch.systemPrompt) setSystemPrompt(patch.systemPrompt);
+                      setConfigNotice(`Loaded "${patch.label}" — autosaving in 2s.`);
+                    }}
+                    onSandboxTested={loadWorkspace}
+                  />
+                </Suspense>
               )}
             </div>
           )}
@@ -1556,18 +1705,22 @@ export default function CustomerDashboard({
               </div>
 
               {trainSubView === 'chat' && (
-                <TrainingChatPanel onNotesOrConfigChanged={loadWorkspace} />
+                <Suspense fallback={<CompactListSkeleton rows={4} />}>
+                  <TrainingChatPanel onNotesOrConfigChanged={loadWorkspace} />
+                </Suspense>
               )}
 
               {trainSubView === 'knowledge' && (
-                <KnowledgeBaseManager
-                  docs={knowledgeDocs}
-                  onRefresh={loadWorkspace}
-                  onGoToPlayground={() => {
-                    setTab('ai');
-                    setAiSubView('playground');
-                  }}
-                />
+                <Suspense fallback={<CompactListSkeleton rows={4} />}>
+                  <KnowledgeBaseManager
+                    docs={knowledgeDocs}
+                    onRefresh={loadWorkspace}
+                    onGoToPlayground={() => {
+                      setTab('ai');
+                      setAiSubView('playground');
+                    }}
+                  />
+                </Suspense>
               )}
 
               {trainSubView === 'survey' && (

@@ -1,4 +1,4 @@
-import { signWorkerPayload } from './crypto.js';
+import { signWorkerPayload, signWorkerWsToken } from './crypto.js';
 import { store } from '../db/store.js';
 
 export type WhatsAppEngineMode = 'built-in' | 'external' | 'worker_queue' | 'worker_required';
@@ -308,4 +308,89 @@ export async function callWorker<T = Record<string, unknown>>(
     return { ok: true } as T;
   }
   throw new Error('Unknown WhatsApp operation');
+}
+
+export class WorkerFeatureError extends Error {
+  statusCode: number;
+  requiresWorkerUpgrade: boolean;
+  constructor(message: string, statusCode = 502, requiresWorkerUpgrade = false) {
+    super(message);
+    this.statusCode = statusCode;
+    this.requiresWorkerUpgrade = requiresWorkerUpgrade;
+  }
+}
+
+export async function callWorkerFeature<T = Record<string, unknown>>(
+  path: string,
+  payload: Record<string, unknown>,
+  timeoutMs = 20_000
+): Promise<T> {
+  const baseUrl = (await store.getWorkerUrl()).trim().replace(/\/+$/, '');
+  if (!baseUrl) {
+    throw new WorkerFeatureError(
+      'This v3.0.0 WhatsApp feature requires the external worker URL to be configured in Admin → Engine.',
+      501,
+      true
+    );
+  }
+  let parsedUrl: URL | null = null;
+  try {
+    parsedUrl = new URL(baseUrl);
+  } catch {
+    parsedUrl = null;
+  }
+  if (!parsedUrl || (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:')) {
+    throw new WorkerFeatureError('Invalid external WhatsApp worker URL.', 502, false);
+  }
+
+  const rawBody = JSON.stringify(payload);
+  const { timestamp, signature } = signWorkerPayload(rawBody);
+  const res = await fetch(`${baseUrl}${path}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Worker-Timestamp': timestamp,
+      'X-Worker-Signature': signature,
+    },
+    body: rawBody,
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (res.status === 404) {
+    throw new WorkerFeatureError(
+      `Your external WhatsApp worker does not expose ${path} yet. Upgrade the worker to v3.0.0.`,
+      501,
+      true
+    );
+  }
+  if (!res.ok) {
+    throw new WorkerFeatureError(data.error || `Worker returned HTTP ${res.status}`, res.status, false);
+  }
+  return data;
+}
+
+export async function createSignedWorkerWsUrl(userId: string, sessionId?: string): Promise<string | null> {
+  const baseUrl = (await store.getWorkerUrl()).trim().replace(/\/+$/, '');
+  if (!baseUrl) return null;
+  const wsOrigin = baseUrl.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:');
+  const { ts, sig } = signWorkerWsToken(userId, sessionId);
+  const params = new URLSearchParams({ userId, ts, sig });
+  if (sessionId) params.set('sessionId', sessionId);
+  return `${wsOrigin}/internal/ws?${params.toString()}`;
+}
+
+export async function pingExternalWorkerKeepAlive(): Promise<{
+  health: Record<string, unknown> | null;
+  fleet: Record<string, unknown> | null;
+}> {
+  const baseUrl = (await store.getWorkerUrl()).trim().replace(/\/+$/, '');
+  if (!baseUrl) return { health: null, fleet: null };
+  const [health, fleet] = await Promise.all([
+    fetch(`${baseUrl}/health?keepalive=1`, { signal: AbortSignal.timeout(10_000) })
+      .then((r) => (r.ok ? (r.json() as Promise<Record<string, unknown>>) : null))
+      .catch(() => null),
+    callWorkerFeature<Record<string, unknown>>('/internal/whatsapp/ping', {}, 20_000).catch(() => null),
+  ]);
+  return { health, fleet };
 }

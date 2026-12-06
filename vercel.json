@@ -17,6 +17,9 @@
       ]
     }
   ],
+  "crons": [
+    { "path": "/api/cron/whatsapp-keepalive", "schedule": "0 0 * * *" }
+  ],
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/index" },
     { "source": "/((?!api/|assets/|src/|sw\\.js|workbox-.*|registerSW\\.js|manifest\\.webmanifest|icon\\.svg|apple-touch-icon\\.png|pwa-.*\\.png).*)", "destination": "/index.html" }

@@ -14,6 +14,7 @@ import {
   DownloadCloud,
   Edit3,
   LayoutDashboard,
+  Loader2,
   LogOut,
   Music,
   Plus,
@@ -30,8 +31,8 @@ import {
 import { resolveWhatsAppCapabilities, type WorkerCapabilitiesMap } from '../../shared/botTypes';
 import { apiFetch } from '../lib/api';
 import { readLocalDraft, writeLocalDraft } from '../lib/draftStorage';
+import { AdminWorkspaceSkeleton } from './LoadingSkeletons';
 import MobileBottomNav from './MobileBottomNav';
-import NeonBootLoader from './NeonBootLoader';
 import { PWAInstallButton } from './PWAInstallButton';
 import TextSizeControl from './TextSizeControl';
 import bot3dBackdrop from '../assets/images/bot_3d_backdrop_1795944356076.jpg';
@@ -247,6 +248,13 @@ export default function AdminDashboard({
   const [data, setData] = useState<AdminOverviewData | null>(
     () => readLocalDraft<AdminOverviewData>(ADMIN_CACHE_KEY)?.data ?? null
   );
+  const [refreshing, setRefreshing] = useState(false);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [quickSearch, setQuickSearch] = useState('');
+  const [showAddProvider, setShowAddProvider] = useState(() => !(readLocalDraft<AdminOverviewData>(ADMIN_CACHE_KEY)?.data?.providers?.length));
+  const [showAdminVibe, setShowAdminVibe] = useState(false);
+  const [showLipwaForm, setShowLipwaForm] = useState(() => !readLocalDraft<AdminOverviewData>(ADMIN_CACHE_KEY)?.data?.lipwa?.configured);
+  const [showNewPlanForm, setShowNewPlanForm] = useState(() => !(readLocalDraft<AdminOverviewData>(ADMIN_CACHE_KEY)?.data?.plans?.length));
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [draftState, setDraftState] = useState<'saved' | 'saving' | 'offline'>('saved');
@@ -316,6 +324,7 @@ export default function AdminDashboard({
   const [adminTestReply, setAdminTestReply] = useState('');
 
   const load = useCallback(async () => {
+    setRefreshing(true);
     try {
       const res = await apiFetch<AdminOverviewData>('/api/admin/overview');
       setData(res);
@@ -331,6 +340,8 @@ export default function AdminDashboard({
       } else {
         setError(err instanceof Error ? err.message : 'Unable to load admin console');
       }
+    } finally {
+      setRefreshing(false);
     }
   }, []);
 
@@ -476,6 +487,7 @@ export default function AdminDashboard({
   }
 
   async function testProvider(id: string, name: string) {
+    setBusyAction(`test:${id}`);
     setError('');
     setNotice(`Testing "${name}"...`);
     try {
@@ -486,10 +498,13 @@ export default function AdminDashboard({
       setNotice(`"${name}" verified in ${res.latencyMs}ms using ${res.model}: ${res.reply}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : `Test failed for "${name}"`);
+    } finally {
+      setBusyAction(null);
     }
   }
 
   async function syncProvider(id: string, name: string) {
+    setBusyAction(`sync:${id}`);
     setError('');
     try {
       const res = await apiFetch<{ discovered: number }>(`/api/admin/ai-providers/${id}/sync`, {
@@ -499,22 +514,40 @@ export default function AdminDashboard({
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Model sync failed');
+    } finally {
+      setBusyAction(null);
     }
   }
 
   async function toggleProvider(id: string, enabled: boolean) {
-    await apiFetch(`/api/admin/ai-providers/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ enabled }),
-    });
-    await load();
+    setBusyAction(`toggle_provider:${id}`);
+    setError('');
+    try {
+      await apiFetch(`/api/admin/ai-providers/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ enabled }),
+      });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update provider');
+    } finally {
+      setBusyAction(null);
+    }
   }
 
   async function deleteProvider(id: string) {
-    await apiFetch(`/api/admin/ai-providers/${id}`, { method: 'DELETE' });
-    setConfirmDeleteProvider(null);
-    setNotice('AI provider removed.');
-    await load();
+    setBusyAction(`delete_provider:${id}`);
+    setError('');
+    try {
+      await apiFetch(`/api/admin/ai-providers/${id}`, { method: 'DELETE' });
+      setConfirmDeleteProvider(null);
+      setNotice('AI provider removed.');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to remove provider');
+    } finally {
+      setBusyAction(null);
+    }
   }
 
   async function importEnvProviders() {
@@ -603,6 +636,7 @@ export default function AdminDashboard({
       setError('Enter the M-Pesa receipt code before confirming.');
       return;
     }
+    setBusyAction(`confirm:${paymentId}`);
     setError('');
     try {
       await apiFetch(`/api/admin/payments/${paymentId}/confirm`, {
@@ -613,11 +647,14 @@ export default function AdminDashboard({
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Payment confirmation failed');
+    } finally {
+      setBusyAction(null);
     }
   }
 
   async function createPlan(e: React.FormEvent) {
     e.preventDefault();
+    setBusyAction('create_plan');
     setError('');
     try {
       await apiFetch('/api/admin/plans', {
@@ -632,10 +669,13 @@ export default function AdminDashboard({
       });
       setPlanName('');
       setPlanDesc('');
+      setShowNewPlanForm(false);
       setNotice('New subscription plan created.');
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create plan');
+    } finally {
+      setBusyAction(null);
     }
   }
 
@@ -709,6 +749,7 @@ export default function AdminDashboard({
   }
 
   async function checkEngineStatus() {
+    setBusyAction('pingWorker');
     setError('');
     try {
       const res = await apiFetch<{
@@ -735,14 +776,46 @@ export default function AdminDashboard({
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Engine status check failed');
+    } finally {
+      setBusyAction(null);
     }
   }
 
-  async function runAction(payload: Record<string, unknown>, successText?: string) {
+  async function pingWorkerFleet() {
+    setBusyAction('pingFleet');
+    setError('');
+    try {
+      const res = await apiFetch<{
+        checked?: number;
+        ensured?: number;
+        online?: boolean;
+        workerHealthy?: boolean;
+        detail?: string;
+      }>('/api/admin/worker/ping-fleet', { method: 'POST' });
+      const checkedCount = res.checked ?? res.ensured ?? 0;
+      setNotice(
+        res.detail ||
+          `Fleet keepalive sweep complete (${checkedCount} session${checkedCount === 1 ? '' : 's'} verified).`
+      );
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Fleet keepalive ping failed');
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function runAction(
+    payload: Record<string, unknown>,
+    successText?: string,
+    actionKey?: string
+  ) {
+    if (actionKey) setBusyAction(actionKey);
     setError('');
     const body = JSON.stringify(payload);
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       queueOfflineOp({ url: '/api/admin/actions', method: 'POST', body, label: successText || 'Admin update' });
+      if (actionKey) setBusyAction(null);
       return;
     }
     try {
@@ -755,6 +828,8 @@ export default function AdminDashboard({
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Action failed');
+    } finally {
+      if (actionKey) setBusyAction(null);
     }
   }
 
@@ -829,25 +904,9 @@ export default function AdminDashboard({
     }
   }
 
-  if (!data) {
-    return (
-      <NeonBootLoader
-        label="Loading Admin Command Center..."
-        sublabel="Fetching users, AI pool, Lipwa M-Pesa & audit trail"
-      />
-    );
-  }
-
-  const tabs: Array<{ key: AdminTab; label: string; shortLabel: string; icon: React.ReactNode }> = [
-    { key: 'overview', label: 'Overview', shortLabel: 'Overview', icon: <LayoutDashboard className="h-3.5 w-3.5" /> },
-    { key: 'ai', label: 'AI Integrations', shortLabel: 'AI Pool', icon: <Cpu className="h-3.5 w-3.5" /> },
-    { key: 'users', label: 'Users & Bots', shortLabel: 'Users', icon: <Users className="h-3.5 w-3.5" /> },
-    { key: 'billing', label: 'Lipwa & Plans', shortLabel: 'Lipwa', icon: <CreditCard className="h-3.5 w-3.5" /> },
-    { key: 'engine', label: 'Engine & Logs', shortLabel: 'Engine', icon: <Server className="h-3.5 w-3.5" /> },
-  ];
-
   const filteredCustomers = useMemo(() => {
-    const filtered = data.customers.filter((c) => {
+    const customers = data?.customers ?? [];
+    const filtered = customers.filter((c) => {
       if (userFilter === 'connected' && c.botStatus !== 'connected') return false;
       if (userFilter === 'active_sub' && c.subStatus !== 'active') return false;
       if (userFilter === 'error' && c.botStatus !== 'error') return false;
@@ -872,7 +931,19 @@ export default function AdminDashboard({
       }
       return (b.createdAt || '').localeCompare(a.createdAt || '');
     });
-  }, [data.customers, userFilter, userSearch, userSort]);
+  }, [data?.customers, userFilter, userSearch, userSort]);
+
+  if (!data) {
+    return <AdminWorkspaceSkeleton />;
+  }
+
+  const tabs: Array<{ key: AdminTab; label: string; shortLabel: string; icon: React.ReactNode }> = [
+    { key: 'overview', label: 'Overview', shortLabel: 'Overview', icon: <LayoutDashboard className="h-3.5 w-3.5" /> },
+    { key: 'ai', label: 'AI Integrations', shortLabel: 'AI Pool', icon: <Cpu className="h-3.5 w-3.5" /> },
+    { key: 'users', label: 'Users & Bots', shortLabel: 'Users', icon: <Users className="h-3.5 w-3.5" /> },
+    { key: 'billing', label: 'Lipwa & Plans', shortLabel: 'Lipwa', icon: <CreditCard className="h-3.5 w-3.5" /> },
+    { key: 'engine', label: 'Engine & Logs', shortLabel: 'Engine', icon: <Server className="h-3.5 w-3.5" /> },
+  ];
 
   const filteredModels = data.models.filter((m) => {
     if (modelFilter === 'enabled' && !m.enabled) return false;
@@ -946,6 +1017,7 @@ export default function AdminDashboard({
         <img
           src={bot3dBackdrop}
           alt=""
+          decoding="async"
           className="h-full w-full object-cover object-center opacity-[0.07] mix-blend-screen"
         />
         <div className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/85 to-black" />
@@ -1014,10 +1086,11 @@ export default function AdminDashboard({
             <button
               type="button"
               onClick={() => void load()}
+              disabled={refreshing}
               aria-label="Refresh admin data"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-zinc-300 hover:border-[#00FF88] hover:text-[#00FF88]"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-zinc-300 hover:border-[#00FF88] hover:text-[#00FF88] disabled:opacity-60"
             >
-              <RefreshCw className="h-3.5 w-3.5" />
+              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin text-[#00FF88]' : ''}`} />
             </button>
             <button
               type="button"
@@ -1054,7 +1127,55 @@ export default function AdminDashboard({
 
         {/* TAB 1: OVERVIEW */}
         {tab === 'overview' && (
-          <div className="space-y-5">
+          <div className="space-y-4">
+            {/* Quick Command Search & Direct Actions */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setUserSearch(quickSearch.trim());
+                setUserFilter('all');
+                setTab('users');
+              }}
+              className="glass-card flex flex-wrap items-center justify-between gap-2.5 rounded-2xl p-3"
+            >
+              <div className="relative min-w-[220px] flex-1">
+                <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-zinc-500" />
+                <input
+                  value={quickSearch}
+                  onChange={(e) => setQuickSearch(e.target.value)}
+                  placeholder="Find user by phone, name, email, or bot status and press Enter..."
+                  className="glass-input h-9 w-full rounded-xl pr-3 pl-8 text-xs text-white placeholder:text-zinc-500"
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="submit"
+                  className="h-9 whitespace-nowrap rounded-xl bg-[#00FF88] px-3.5 text-xs font-semibold text-black hover:opacity-90"
+                >
+                  Jump to Users
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAddProvider(true);
+                    setTab('ai');
+                  }}
+                  className="h-9 whitespace-nowrap rounded-xl border border-white/15 bg-black/50 px-3 text-xs text-zinc-200 hover:border-[#00FF88]"
+                >
+                  + AI Key
+                </button>
+                <button
+                  type="button"
+                  disabled={busyAction === 'pingFleet'}
+                  onClick={() => void pingWorkerFleet()}
+                  className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/15 bg-black/50 px-3 text-xs text-zinc-200 hover:border-[#00FF88] disabled:opacity-50"
+                >
+                  {busyAction === 'pingFleet' && <Loader2 className="h-3 w-3 animate-spin" />}
+                  Ping Fleet
+                </button>
+              </div>
+            </form>
+
             {/* 4-Card High-Density KPI Strip */}
             <section className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
               <button
@@ -1145,6 +1266,76 @@ export default function AdminDashboard({
               </button>
             </section>
 
+            {/* Actionable Triage Bar */}
+            {((data.paymentSummary?.pendingCount ?? 0) > 0 ||
+              userCounts.error > 0 ||
+              (data.failedMessages?.length ?? 0) > 0 ||
+              !data.lipwa.configured ||
+              !data.engineStatus?.ready) && (
+              <section className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-amber-500/30 bg-amber-950/20 px-4 py-3 text-xs">
+                <span className="flex items-center gap-2 font-semibold text-amber-200">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-amber-300" />
+                  Items Needing Attention
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {(data.paymentSummary?.pendingCount ?? 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPaymentStatusFilter('PENDING');
+                        setTab('billing');
+                      }}
+                      className="rounded-lg border border-amber-400/40 bg-black/45 px-2.5 py-1 font-medium text-amber-200 hover:border-amber-300"
+                    >
+                      Review {data.paymentSummary?.pendingCount} Pending M-Pesa
+                    </button>
+                  )}
+                  {userCounts.error > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserFilter('error');
+                        setTab('users');
+                      }}
+                      className="rounded-lg border border-red-400/40 bg-black/45 px-2.5 py-1 font-medium text-red-200 hover:border-red-300"
+                    >
+                      Inspect {userCounts.error} Bot Error{userCounts.error === 1 ? '' : 's'}
+                    </button>
+                  )}
+                  {(data.failedMessages?.length ?? 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setTab('engine')}
+                      className="rounded-lg border border-amber-400/40 bg-black/45 px-2.5 py-1 font-medium text-amber-200 hover:border-amber-300"
+                    >
+                      Check {data.failedMessages?.length} Failed Sends
+                    </button>
+                  )}
+                  {!data.lipwa.configured && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowLipwaForm(true);
+                        setTab('billing');
+                      }}
+                      className="rounded-lg border border-amber-400/40 bg-black/45 px-2.5 py-1 font-medium text-amber-200 hover:border-amber-300"
+                    >
+                      Configure Lipwa M-Pesa
+                    </button>
+                  )}
+                  {!data.engineStatus?.ready && (
+                    <button
+                      type="button"
+                      onClick={() => setTab('engine')}
+                      className="rounded-lg border border-amber-400/40 bg-black/45 px-2.5 py-1 font-medium text-amber-200 hover:border-amber-300"
+                    >
+                      Connect Worker URL
+                    </button>
+                  )}
+                </div>
+              </section>
+            )}
+
             {/* Operational Snapshot + Triage */}
             <section className="grid gap-4 md:grid-cols-3">
               <div className="glass-card rounded-2xl p-4">
@@ -1207,7 +1398,10 @@ export default function AdminDashboard({
                 <div className="mt-3 grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => setTab('ai')}
+                    onClick={() => {
+                      setShowAddProvider(true);
+                      setTab('ai');
+                    }}
                     className="rounded-lg border border-white/10 bg-black/50 py-1.5 text-xs text-zinc-200 hover:border-[#00FF88]"
                   >
                     + Add AI Key
@@ -1224,9 +1418,11 @@ export default function AdminDashboard({
                   </button>
                   <button
                     type="button"
+                    disabled={busyAction === 'pingWorker'}
                     onClick={() => void checkEngineStatus()}
-                    className="rounded-lg border border-white/10 bg-black/50 py-1.5 text-xs text-zinc-200 hover:border-[#00FF88]"
+                    className="inline-flex items-center justify-center gap-1 rounded-lg border border-white/10 bg-black/50 py-1.5 text-xs text-zinc-200 hover:border-[#00FF88] disabled:opacity-50"
                   >
+                    {busyAction === 'pingWorker' && <Loader2 className="h-3 w-3 animate-spin" />}
                     Ping Worker
                   </button>
                   <button
@@ -1322,107 +1518,119 @@ export default function AdminDashboard({
               <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/10 pb-3">
                 <div>
                   <h2 className="flex items-center gap-2 font-display text-base font-semibold text-white">
-                    <Cpu className="h-4 w-4 text-[#00FF88]" /> AI Chatbots &amp; OpenRouter Pool (Admin Controlled)
+                    <Cpu className="h-4 w-4 text-[#00FF88]" /> AI Chatbots &amp; OpenRouter Pool ({data.providers.length})
                   </h2>
                   <p className="mt-1 text-xs text-zinc-400">
-                    Add your OpenRouter and other AI chatbot keys directly right here—no .env AI setup needed. Active
-                    keys run simultaneously with round-robin balancing and instant failover.
+                    Active keys run simultaneously with round-robin balancing and instant failover.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  disabled={importingEnv}
-                  onClick={() => void importEnvProviders()}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-white/15 bg-black/50 px-3 py-2 text-[11px] font-medium text-zinc-300 transition-colors hover:border-[#00FF88]/50 hover:text-[#00FF88] disabled:opacity-50"
-                >
-                  <DownloadCloud className="h-3.5 w-3.5" />
-                  {importingEnv ? 'Checking .env...' : 'Optional: Sync .env'}
-                </button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={importingEnv}
+                    onClick={() => void importEnvProviders()}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-white/15 bg-black/50 px-3 py-1.5 text-[11px] font-medium text-zinc-300 transition-colors hover:border-[#00FF88]/50 hover:text-[#00FF88] disabled:opacity-50"
+                  >
+                    {importingEnv ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <DownloadCloud className="h-3.5 w-3.5" />}
+                    {importingEnv ? 'Checking .env...' : 'Sync .env'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddProvider((v) => !v)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#00FF88] px-3 py-1.5 text-[11px] font-semibold text-black"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    {showAddProvider ? 'Hide Form' : 'Add AI Key'}
+                  </button>
+                </div>
               </div>
 
-              <form onSubmit={addProvider} className="grid gap-3 sm:grid-cols-2">
-                <select
-                  value={providerType}
-                  onChange={(e) => onPresetChange(e.target.value)}
-                  className="glass-input rounded-xl px-3 py-2 text-xs text-white"
-                >
-                  {Object.entries(data.providerPresets || {}).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v.label}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  required
-                  placeholder="Display Name (e.g. OpenRouter Key 1)"
-                  value={providerName}
-                  onChange={(e) => setProviderName(e.target.value)}
-                  className="glass-input rounded-xl px-3 py-2 text-xs text-white"
-                />
-                <input
-                  required
-                  placeholder="API Base URL (https://...)"
-                  value={baseUrl}
-                  onChange={(e) => setBaseUrl(e.target.value)}
-                  className="glass-input rounded-xl px-3 py-2 font-mono text-xs text-white sm:col-span-2"
-                />
-                <input
-                  required
-                  type="password"
-                  placeholder="Provider API Key"
-                  value={apiKey}
-                  onChange={(e) => setApiKey(e.target.value)}
-                  className="glass-input rounded-xl px-3 py-2 font-mono text-xs text-white"
-                />
-                <div className="flex gap-2">
+              {showAddProvider && (
+                <form onSubmit={addProvider} className="grid gap-3 rounded-xl border border-white/10 bg-black/40 p-3.5 sm:grid-cols-2">
+                  <select
+                    value={providerType}
+                    onChange={(e) => onPresetChange(e.target.value)}
+                    className="glass-input rounded-xl px-3 py-2 text-xs text-white"
+                  >
+                    {Object.entries(data.providerPresets || {}).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v.label}
+                      </option>
+                    ))}
+                  </select>
                   <input
                     required
-                    placeholder="Default Model ID"
-                    value={defaultModel}
-                    onChange={(e) => setDefaultModel(e.target.value)}
-                    className="glass-input flex-1 rounded-xl px-3 py-2 font-mono text-xs text-white"
+                    placeholder="Display Name (e.g. OpenRouter Key 1)"
+                    value={providerName}
+                    onChange={(e) => setProviderName(e.target.value)}
+                    className="glass-input rounded-xl px-3 py-2 text-xs text-white"
                   />
                   <input
-                    type="number"
-                    min={1}
-                    max={100}
-                    value={priority}
-                    onChange={(e) => setPriority(Number(e.target.value))}
-                    title="Priority"
-                    className="glass-input w-16 rounded-xl px-2 py-2 font-mono text-xs text-white"
+                    required
+                    placeholder="API Base URL (https://...)"
+                    value={baseUrl}
+                    onChange={(e) => setBaseUrl(e.target.value)}
+                    className="glass-input rounded-xl px-3 py-2 font-mono text-xs text-white sm:col-span-2"
                   />
-                </div>
-
-                {providerType === 'openrouter' && (data.openRouterRecommendedModels?.length ?? 0) > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5 sm:col-span-2">
-                    <span className="text-[11px] text-zinc-400">OpenRouter Presets:</span>
-                    {data.openRouterRecommendedModels!.map((slug) => (
-                      <button
-                        key={slug}
-                        type="button"
-                        onClick={() => setDefaultModel(slug)}
-                        className={`rounded-lg px-2 py-0.5 font-mono text-[10px] transition-colors ${
-                          defaultModel === slug
-                            ? 'bg-[#00FF88] font-semibold text-black'
-                            : 'border border-white/10 bg-black/50 text-zinc-300 hover:border-[#00FF88]/50'
-                        }`}
-                      >
-                        {slug}
-                      </button>
-                    ))}
+                  <input
+                    required
+                    type="password"
+                    placeholder="Provider API Key"
+                    value={apiKey}
+                    onChange={(e) => setApiKey(e.target.value)}
+                    className="glass-input rounded-xl px-3 py-2 font-mono text-xs text-white"
+                  />
+                  <div className="flex gap-2">
+                    <input
+                      required
+                      placeholder="Default Model ID"
+                      value={defaultModel}
+                      onChange={(e) => setDefaultModel(e.target.value)}
+                      className="glass-input flex-1 rounded-xl px-3 py-2 font-mono text-xs text-white"
+                    />
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={priority}
+                      onChange={(e) => setPriority(Number(e.target.value))}
+                      title="Priority"
+                      className="glass-input w-16 rounded-xl px-2 py-2 font-mono text-xs text-white"
+                    />
                   </div>
-                )}
 
-                <button
-                  type="submit"
-                  disabled={addingProvider}
-                  className="neon-glow-btn inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#00FF88] py-2.5 text-xs font-semibold text-black sm:col-span-2 disabled:opacity-50"
-                >
-                  <Plus className="h-3.5 w-3.5" /> {addingProvider ? 'Adding & Syncing...' : 'Add AI Provider'}
-                </button>
-              </form>
+                  {providerType === 'openrouter' && (data.openRouterRecommendedModels?.length ?? 0) > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 sm:col-span-2">
+                      <span className="text-[11px] text-zinc-400">OpenRouter Presets:</span>
+                      {data.openRouterRecommendedModels!.map((slug) => (
+                        <button
+                          key={slug}
+                          type="button"
+                          onClick={() => setDefaultModel(slug)}
+                          className={`rounded-lg px-2 py-0.5 font-mono text-[10px] transition-colors ${
+                            defaultModel === slug
+                              ? 'bg-[#00FF88] font-semibold text-black'
+                              : 'border border-white/10 bg-black/50 text-zinc-300 hover:border-[#00FF88]/50'
+                          }`}
+                        >
+                          {slug}
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
-              <div className="space-y-2.5 border-t border-white/10 pt-4">
+                  <button
+                    type="submit"
+                    disabled={addingProvider}
+                    className="neon-glow-btn inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#00FF88] py-2.5 text-xs font-semibold text-black sm:col-span-2 disabled:opacity-50"
+                  >
+                    {addingProvider ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
+                    {addingProvider ? 'Adding & Syncing...' : 'Add AI Provider'}
+                  </button>
+                </form>
+              )}
+
+              <div className="space-y-2.5">
                 {data.providers.length === 0 ? (
                   <p className="text-xs text-zinc-500">No external AI providers added yet.</p>
                 ) : (
@@ -1442,22 +1650,27 @@ export default function AdminDashboard({
                       <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
+                          disabled={busyAction === `test:${p.id}`}
                           onClick={() => void testProvider(p.id, p.name)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1 text-[11px] text-[#00A3FF] hover:border-[#00A3FF]"
+                          className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1 text-[11px] text-[#00A3FF] hover:border-[#00A3FF] disabled:opacity-50"
                         >
-                          <Zap className="h-3 w-3" /> Test
+                          {busyAction === `test:${p.id}` ? <Loader2 className="h-3 w-3 animate-spin" /> : <Zap className="h-3 w-3" />}
+                          Test
                         </button>
                         <button
                           type="button"
+                          disabled={busyAction === `sync:${p.id}`}
                           onClick={() => void syncProvider(p.id, p.name)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1 text-[11px] text-zinc-200 hover:border-[#00FF88]"
+                          className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1 text-[11px] text-zinc-200 hover:border-[#00FF88] disabled:opacity-50"
                         >
-                          <RefreshCw className="h-3 w-3" /> Sync
+                          <RefreshCw className={`h-3 w-3 ${busyAction === `sync:${p.id}` ? 'animate-spin' : ''}`} />
+                          Sync
                         </button>
                         <button
                           type="button"
-                          onClick={() => toggleProvider(p.id, !p.enabled)}
-                          className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                          disabled={busyAction === `toggle_provider:${p.id}`}
+                          onClick={() => void toggleProvider(p.id, !p.enabled)}
+                          className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold disabled:opacity-50 ${
                             p.enabled ? 'bg-[#00FF88] text-black' : 'border border-white/15 text-zinc-400'
                           }`}
                         >
@@ -1466,9 +1679,11 @@ export default function AdminDashboard({
                         {confirmDeleteProvider === p.id ? (
                           <button
                             type="button"
+                            disabled={busyAction === `delete_provider:${p.id}`}
                             onClick={() => void deleteProvider(p.id)}
-                            className="rounded-lg bg-red-600 px-2.5 py-1 text-[11px] font-semibold text-white"
+                            className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-50"
                           >
+                            {busyAction === `delete_provider:${p.id}` && <Loader2 className="h-3 w-3 animate-spin" />}
                             Confirm
                           </button>
                         ) : (
@@ -1554,21 +1769,33 @@ export default function AdminDashboard({
                       <div className="flex shrink-0 items-center gap-1.5">
                         <button
                           type="button"
+                          disabled={busyAction === `default_model:${m.id}`}
                           onClick={() =>
-                            void runAction({ type: 'set_default_model', modelId: m.id }, `Default model set to ${m.id}`)
+                            void runAction(
+                              { type: 'set_default_model', modelId: m.id },
+                              `Default model set to ${m.id}`,
+                              `default_model:${m.id}`
+                            )
                           }
-                          className={`rounded px-2 py-0.5 text-[11px] ${
+                          className={`rounded px-2 py-0.5 text-[11px] disabled:opacity-50 ${
                             m.isDefault
                               ? 'border border-[#00FF88]/50 text-[#00FF88]'
                               : 'border border-white/10 text-zinc-400 hover:text-white'
                           }`}
                         >
-                          {m.isDefault ? 'Default' : 'Set Default'}
+                          {busyAction === `default_model:${m.id}` ? '...' : m.isDefault ? 'Default' : 'Set Default'}
                         </button>
                         <button
                           type="button"
-                          onClick={() => void runAction({ type: 'toggle_model', modelId: m.id, enabled: !m.enabled })}
-                          className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
+                          disabled={busyAction === `toggle_model:${m.id}`}
+                          onClick={() =>
+                            void runAction(
+                              { type: 'toggle_model', modelId: m.id, enabled: !m.enabled },
+                              undefined,
+                              `toggle_model:${m.id}`
+                            )
+                          }
+                          className={`rounded px-2 py-0.5 text-[11px] font-semibold disabled:opacity-50 ${
                             m.enabled ? 'bg-[#00FF88] text-black' : 'border border-white/15 text-zinc-500'
                           }`}
                         >
@@ -1581,25 +1808,36 @@ export default function AdminDashboard({
               </div>
             </section>
 
-            {/* Exclusive Admin-Side 999 WRLD × Kraff Persona & Music Studio */}
-            <section className="neon-glow-card space-y-4 rounded-2xl p-6 lg:col-span-12">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
+            {/* Exclusive Admin-Side 999 WRLD × Kraff Persona & Music Studio (Collapsible) */}
+            <section className="neon-glow-card space-y-4 rounded-2xl p-5 lg:col-span-12">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="flex items-center gap-2 font-display text-base font-semibold text-white">
                     <Sparkles className="h-4 w-4 text-[#00FF88]" /> Admin Signature Vibe &amp; Music Studio (Private to Admin)
                   </h2>
                   <p className="mt-0.5 text-xs text-zinc-400">
-                    Your Kraff, Juice WRLD 999, XXXTentacion, Playboi Carti, and Lil Uzi Vert personas live exclusively
-                    here on your admin workspace—customer dashboards stay clean and business-focused.
+                    Admin-only Kraff, 999 WRLD, and artist voice controls.
                   </p>
                 </div>
-                {data.adminBotPersonality && (
-                  <span className="rounded-lg border border-[#00FF88]/30 bg-[#00FF88]/10 px-2.5 py-1 font-mono text-[11px] text-[#00FF88]">
-                    Active: {data.adminBotPersonality.personaPreset}
-                  </span>
-                )}
+                <div className="flex items-center gap-2">
+                  {data.adminBotPersonality && (
+                    <span className="rounded-lg border border-[#00FF88]/30 bg-[#00FF88]/10 px-2.5 py-1 font-mono text-[11px] text-[#00FF88]">
+                      Active: {data.adminBotPersonality.personaPreset}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowAdminVibe((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-black/50 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-[#00FF88]"
+                  >
+                    {showAdminVibe ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                    {showAdminVibe ? 'Hide Studio' : 'Open Studio'}
+                  </button>
+                </div>
               </div>
 
+              {showAdminVibe && (
+              <div className="space-y-4 border-t border-white/10 pt-4">
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 {(data.adminSignaturePresets || []).map((preset) => {
                   const isCurrent = data.adminBotPersonality?.personaPreset === preset.id;
@@ -1687,6 +1925,8 @@ export default function AdminDashboard({
                   )}
                 </form>
               </div>
+              </div>
+              )}
             </section>
           </div>
         )}
@@ -1835,27 +2075,45 @@ export default function AdminDashboard({
                               <div className="inline-flex items-center gap-1">
                                 <button
                                   type="button"
+                                  disabled={busyAction === `+7d:${c.id}`}
                                   onClick={() =>
-                                    void runAction({ type: 'extend_subscription', userId: c.id, days: 7 }, '+7 days added.')
+                                    void runAction(
+                                      { type: 'extend_subscription', userId: c.id, days: 7 },
+                                      '+7 days added.',
+                                      `+7d:${c.id}`
+                                    )
                                   }
-                                  className="h-6 rounded border border-white/15 px-1.5 font-mono text-[11px] text-[#00FF88] hover:border-[#00FF88]/50"
+                                  className="inline-flex h-6 items-center gap-1 rounded border border-white/15 px-1.5 font-mono text-[11px] text-[#00FF88] hover:border-[#00FF88]/50 disabled:opacity-50"
                                 >
-                                  +7d
+                                  {busyAction === `+7d:${c.id}` ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : '+7d'}
                                 </button>
                                 <button
                                   type="button"
+                                  disabled={busyAction === `+30d:${c.id}`}
                                   onClick={() =>
-                                    void runAction({ type: 'extend_subscription', userId: c.id, days: 30 }, '+30 days added.')
+                                    void runAction(
+                                      { type: 'extend_subscription', userId: c.id, days: 30 },
+                                      '+30 days added.',
+                                      `+30d:${c.id}`
+                                    )
                                   }
-                                  className="h-6 rounded border border-white/15 px-1.5 font-mono text-[11px] text-[#00FF88] hover:border-[#00FF88]/50"
+                                  className="inline-flex h-6 items-center gap-1 rounded border border-white/15 px-1.5 font-mono text-[11px] text-[#00FF88] hover:border-[#00FF88]/50 disabled:opacity-50"
                                 >
-                                  +30d
+                                  {busyAction === `+30d:${c.id}` ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : '+30d'}
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => void runAction({ type: 'reconnect_bot', userId: c.id }, 'Reconnect queued.')}
-                                  className="h-6 rounded border border-white/15 px-2 text-[11px] text-[#00A3FF] hover:border-[#00A3FF]/50"
+                                  disabled={busyAction === `reconnect:${c.id}`}
+                                  onClick={() =>
+                                    void runAction(
+                                      { type: 'reconnect_bot', userId: c.id },
+                                      'Reconnect queued.',
+                                      `reconnect:${c.id}`
+                                    )
+                                  }
+                                  className="inline-flex h-6 items-center gap-1 rounded border border-white/15 px-2 text-[11px] text-[#00A3FF] hover:border-[#00A3FF]/50 disabled:opacity-50"
                                 >
+                                  {busyAction === `reconnect:${c.id}` && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
                                   Reconnect
                                 </button>
                                 <button
@@ -1904,45 +2162,63 @@ export default function AdminDashboard({
                                     </select>
                                     <button
                                       type="button"
+                                      disabled={busyAction === `assign:${c.id}`}
                                       onClick={() =>
                                         selectedPlan &&
                                         void runAction(
                                           { type: 'assign_plan', userId: c.id, planId: selectedPlan },
-                                          'Subscription plan assigned.'
+                                          'Subscription plan assigned.',
+                                          `assign:${c.id}`
                                         )
                                       }
-                                      className="h-7 rounded-md border border-[#00FF88]/40 px-2.5 text-[11px] font-medium text-[#00FF88] hover:bg-[#00FF88] hover:text-black"
+                                      className="inline-flex h-7 items-center gap-1 rounded-md border border-[#00FF88]/40 px-2.5 text-[11px] font-medium text-[#00FF88] hover:bg-[#00FF88] hover:text-black disabled:opacity-50"
                                     >
+                                      {busyAction === `assign:${c.id}` && <Loader2 className="h-3 w-3 animate-spin" />}
                                       Assign Plan
                                     </button>
                                     <button
                                       type="button"
+                                      disabled={busyAction === `revoke:${c.id}`}
                                       onClick={() =>
-                                        void runAction({ type: 'revoke_subscription', userId: c.id }, 'Subscription revoked.')
+                                        void runAction(
+                                          { type: 'revoke_subscription', userId: c.id },
+                                          'Subscription revoked.',
+                                          `revoke:${c.id}`
+                                        )
                                       }
-                                      className="h-7 rounded-md border border-white/15 px-2.5 text-[11px] text-amber-300"
+                                      className="h-7 rounded-md border border-white/15 px-2.5 text-[11px] text-amber-300 disabled:opacity-50"
                                     >
                                       Revoke Sub
                                     </button>
                                     <button
                                       type="button"
+                                      disabled={busyAction === `status:${c.id}`}
                                       onClick={() =>
-                                        void runAction({
-                                          type: 'set_user_status',
-                                          userId: c.id,
-                                          status: c.status === 'active' ? 'suspended' : 'active',
-                                        })
+                                        void runAction(
+                                          {
+                                            type: 'set_user_status',
+                                            userId: c.id,
+                                            status: c.status === 'active' ? 'suspended' : 'active',
+                                          },
+                                          undefined,
+                                          `status:${c.id}`
+                                        )
                                       }
-                                      className="h-7 rounded-md border border-white/15 px-2.5 text-[11px] text-zinc-200"
+                                      className="h-7 rounded-md border border-white/15 px-2.5 text-[11px] text-zinc-200 disabled:opacity-50"
                                     >
                                       {c.status === 'active' ? 'Suspend User' : 'Activate User'}
                                     </button>
                                     <button
                                       type="button"
+                                      disabled={busyAction === `disconnect:${c.id}`}
                                       onClick={() =>
-                                        void runAction({ type: 'disconnect_bot', userId: c.id }, 'Bot disconnected.')
+                                        void runAction(
+                                          { type: 'disconnect_bot', userId: c.id },
+                                          'Bot disconnected.',
+                                          `disconnect:${c.id}`
+                                        )
                                       }
-                                      className="h-7 rounded-md border border-red-900/60 px-2.5 text-[11px] text-red-400"
+                                      className="h-7 rounded-md border border-red-900/60 px-2.5 text-[11px] text-red-400 disabled:opacity-50"
                                     >
                                       Disconnect Bot
                                     </button>
@@ -1950,11 +2226,17 @@ export default function AdminDashboard({
                                       (confirmDeleteUser === c.id ? (
                                         <button
                                           type="button"
+                                          disabled={busyAction === `delete_user:${c.id}`}
                                           onClick={() =>
-                                            void runAction({ type: 'delete_user', userId: c.id }, 'User deleted.')
+                                            void runAction(
+                                              { type: 'delete_user', userId: c.id },
+                                              'User deleted.',
+                                              `delete_user:${c.id}`
+                                            )
                                           }
-                                          className="h-7 rounded-md bg-red-600 px-2.5 text-[11px] font-semibold text-white"
+                                          className="inline-flex h-7 items-center gap-1 rounded-md bg-red-600 px-2.5 text-[11px] font-semibold text-white disabled:opacity-50"
                                         >
+                                          {busyAction === `delete_user:${c.id}` && <Loader2 className="h-3 w-3 animate-spin" />}
                                           Confirm Delete
                                         </button>
                                       ) : (
@@ -1987,52 +2269,64 @@ export default function AdminDashboard({
             <div className="grid gap-6 lg:grid-cols-12">
               {/* Lipwa Setup + Test STK */}
               <section className="neon-glow-card space-y-5 rounded-2xl p-6 lg:col-span-5">
-                <div className="border-b border-white/10 pb-3">
-                  <h2 className="flex items-center gap-2 font-display text-base font-semibold text-white">
-                    <CreditCard className="h-4 w-4 text-[#00FF88]" /> Lipwa M-Pesa Configuration
-                  </h2>
-                  <p className="mt-1 text-xs text-zinc-400">
-                    Status:{' '}
-                    <span className={data.lipwa.configured ? 'text-[#00FF88]' : 'text-amber-300'}>
-                      {data.lipwa.configured ? `Active (${data.lipwa.channelId})` : 'Not configured yet'}
-                    </span>
-                  </p>
+                <div className="flex flex-wrap items-start justify-between gap-2 border-b border-white/10 pb-3">
+                  <div>
+                    <h2 className="flex items-center gap-2 font-display text-base font-semibold text-white">
+                      <CreditCard className="h-4 w-4 text-[#00FF88]" /> Lipwa M-Pesa Configuration
+                    </h2>
+                    <p className="mt-1 text-xs text-zinc-400">
+                      Status:{' '}
+                      <span className={data.lipwa.configured ? 'text-[#00FF88]' : 'text-amber-300'}>
+                        {data.lipwa.configured ? `Active (${data.lipwa.channelId})` : 'Not configured yet'}
+                      </span>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowLipwaForm((v) => !v)}
+                    className="rounded-lg border border-white/15 bg-black/50 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-[#00FF88]"
+                  >
+                    {showLipwaForm ? 'Hide Credentials' : data.lipwa.configured ? 'Update Credentials' : 'Setup'}
+                  </button>
                 </div>
 
-                <form onSubmit={saveLipwa} className="space-y-3">
-                  <input
-                    type="email"
-                    required
-                    placeholder="Lipwa Account Email"
-                    value={lipwaEmail}
-                    onChange={(e) => setLipwaEmail(e.target.value)}
-                    className="glass-input w-full rounded-xl px-3 py-2 text-xs text-white"
-                  />
-                  <input
-                    type="password"
-                    required
-                    placeholder="Lipwa Password"
-                    value={lipwaPassword}
-                    onChange={(e) => setLipwaPassword(e.target.value)}
-                    className="glass-input w-full rounded-xl px-3 py-2 text-xs text-white"
-                  />
-                  <input
-                    required
-                    placeholder="Lipwa Channel ID (e.g. CH_...)"
-                    value={lipwaChannel}
-                    onChange={(e) => setLipwaChannel(e.target.value)}
-                    className="glass-input w-full rounded-xl px-3 py-2 font-mono text-xs text-white"
-                  />
-                  <button
-                    type="submit"
-                    disabled={savingLipwa}
-                    className="neon-glow-btn w-full rounded-xl bg-[#00FF88] py-2.5 text-xs font-semibold text-black disabled:opacity-50"
-                  >
-                    {savingLipwa ? 'Verifying with Lipwa...' : 'Verify & Save Lipwa'}
-                  </button>
-                </form>
+                {showLipwaForm && (
+                  <form onSubmit={saveLipwa} className="space-y-3 rounded-xl border border-white/10 bg-black/40 p-3.5">
+                    <input
+                      type="email"
+                      required
+                      placeholder="Lipwa Account Email"
+                      value={lipwaEmail}
+                      onChange={(e) => setLipwaEmail(e.target.value)}
+                      className="glass-input w-full rounded-xl px-3 py-2 text-xs text-white"
+                    />
+                    <input
+                      type="password"
+                      required
+                      placeholder="Lipwa Password"
+                      value={lipwaPassword}
+                      onChange={(e) => setLipwaPassword(e.target.value)}
+                      className="glass-input w-full rounded-xl px-3 py-2 text-xs text-white"
+                    />
+                    <input
+                      required
+                      placeholder="Lipwa Channel ID (e.g. CH_...)"
+                      value={lipwaChannel}
+                      onChange={(e) => setLipwaChannel(e.target.value)}
+                      className="glass-input w-full rounded-xl px-3 py-2 font-mono text-xs text-white"
+                    />
+                    <button
+                      type="submit"
+                      disabled={savingLipwa}
+                      className="neon-glow-btn inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#00FF88] py-2.5 text-xs font-semibold text-black disabled:opacity-50"
+                    >
+                      {savingLipwa && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                      {savingLipwa ? 'Verifying with Lipwa...' : 'Verify & Save Lipwa'}
+                    </button>
+                  </form>
+                )}
 
-                <form onSubmit={sendTestStk} className="space-y-2.5 border-t border-white/10 pt-4">
+                <form onSubmit={sendTestStk} className="space-y-2.5">
                   <p className="text-sm font-semibold text-white">Test Live M-Pesa Checkout</p>
                   <p className="text-xs text-zinc-400">
                     Pay via M-Pesa — get reconnected instantly test prompt.
@@ -2059,7 +2353,7 @@ export default function AdminDashboard({
                     disabled={sendingTestStk || !data.lipwa.configured}
                     className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#00FF88]/40 bg-black/50 py-2 text-sm font-semibold text-[#00FF88] hover:bg-[#00FF88] hover:text-black disabled:opacity-40"
                   >
-                    <Send className="h-4 w-4" />{' '}
+                    {sendingTestStk ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
                     {sendingTestStk ? 'Sending M-Pesa Prompt...' : 'Send M-Pesa Test Prompt'}
                   </button>
                 </form>
@@ -2067,65 +2361,79 @@ export default function AdminDashboard({
 
               {/* Subscription Plans Full CRUD */}
               <section className="glass-card space-y-5 rounded-2xl p-6 lg:col-span-7">
-                <div className="border-b border-white/10 pb-3">
-                  <h2 className="font-display text-base font-semibold text-white">
-                    Subscription Plans ({data.plans.length})
-                  </h2>
-                  <p className="mt-0.5 text-xs text-zinc-400">
-                    Create, edit pricing/limits, pause, or remove plans shown to customers.
-                  </p>
-                </div>
-
-                <form onSubmit={createPlan} className="grid gap-2.5 sm:grid-cols-2">
-                  <input
-                    required
-                    placeholder="Plan Name"
-                    value={planName}
-                    onChange={(e) => setPlanName(e.target.value)}
-                    className="glass-input rounded-xl px-3 py-2 text-xs text-white"
-                  />
-                  <input
-                    required
-                    placeholder="Short Description"
-                    value={planDesc}
-                    onChange={(e) => setPlanDesc(e.target.value)}
-                    className="glass-input rounded-xl px-3 py-2 text-xs text-white"
-                  />
-                  <div className="grid grid-cols-3 gap-2 sm:col-span-2">
-                    <input
-                      type="number"
-                      min={1}
-                      value={planPrice}
-                      onChange={(e) => setPlanPrice(Number(e.target.value))}
-                      placeholder="Price KES"
-                      className="glass-input rounded-xl px-2.5 py-2 font-mono text-xs text-white"
-                    />
-                    <input
-                      type="number"
-                      min={1}
-                      value={planDays}
-                      onChange={(e) => setPlanDays(Number(e.target.value))}
-                      placeholder="Days"
-                      className="glass-input rounded-xl px-2.5 py-2 font-mono text-xs text-white"
-                    />
-                    <input
-                      type="number"
-                      min={10}
-                      value={planLimit}
-                      onChange={(e) => setPlanLimit(Number(e.target.value))}
-                      placeholder="Msgs"
-                      className="glass-input rounded-xl px-2.5 py-2 font-mono text-xs text-white"
-                    />
+                <div className="flex flex-wrap items-start justify-between gap-2 border-b border-white/10 pb-3">
+                  <div>
+                    <h2 className="font-display text-base font-semibold text-white">
+                      Subscription Plans ({data.plans.length})
+                    </h2>
+                    <p className="mt-0.5 text-xs text-zinc-400">
+                      Create, edit pricing/limits, pause, or remove plans shown to customers.
+                    </p>
                   </div>
                   <button
-                    type="submit"
-                    className="neon-glow-btn rounded-xl bg-[#00FF88] py-2 text-xs font-semibold text-black sm:col-span-2"
+                    type="button"
+                    onClick={() => setShowNewPlanForm((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded-xl bg-[#00FF88] px-3 py-1.5 text-[11px] font-semibold text-black"
                   >
-                    + Create Subscription Plan
+                    <Plus className="h-3.5 w-3.5" />
+                    {showNewPlanForm ? 'Cancel' : 'New Plan'}
                   </button>
-                </form>
+                </div>
 
-                <div className="space-y-2.5 border-t border-white/10 pt-4">
+                {showNewPlanForm && (
+                  <form onSubmit={createPlan} className="grid gap-2.5 rounded-xl border border-white/10 bg-black/40 p-3.5 sm:grid-cols-2">
+                    <input
+                      required
+                      placeholder="Plan Name"
+                      value={planName}
+                      onChange={(e) => setPlanName(e.target.value)}
+                      className="glass-input rounded-xl px-3 py-2 text-xs text-white"
+                    />
+                    <input
+                      required
+                      placeholder="Short Description"
+                      value={planDesc}
+                      onChange={(e) => setPlanDesc(e.target.value)}
+                      className="glass-input rounded-xl px-3 py-2 text-xs text-white"
+                    />
+                    <div className="grid grid-cols-3 gap-2 sm:col-span-2">
+                      <input
+                        type="number"
+                        min={1}
+                        value={planPrice}
+                        onChange={(e) => setPlanPrice(Number(e.target.value))}
+                        placeholder="Price KES"
+                        className="glass-input rounded-xl px-2.5 py-2 font-mono text-xs text-white"
+                      />
+                      <input
+                        type="number"
+                        min={1}
+                        value={planDays}
+                        onChange={(e) => setPlanDays(Number(e.target.value))}
+                        placeholder="Days"
+                        className="glass-input rounded-xl px-2.5 py-2 font-mono text-xs text-white"
+                      />
+                      <input
+                        type="number"
+                        min={10}
+                        value={planLimit}
+                        onChange={(e) => setPlanLimit(Number(e.target.value))}
+                        placeholder="Msgs"
+                        className="glass-input rounded-xl px-2.5 py-2 font-mono text-xs text-white"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={busyAction === 'create_plan'}
+                      className="neon-glow-btn inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#00FF88] py-2 text-xs font-semibold text-black sm:col-span-2 disabled:opacity-50"
+                    >
+                      {busyAction === 'create_plan' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                      {busyAction === 'create_plan' ? 'Creating...' : '+ Create Subscription Plan'}
+                    </button>
+                  </form>
+                )}
+
+                <div className="space-y-2.5">
                   {data.plans.map((pl) => {
                     const isEditing = editingPlanId === pl.id;
                     return (
@@ -2333,9 +2641,11 @@ export default function AdminDashboard({
                                 />
                                 <button
                                   type="button"
+                                  disabled={busyAction === `confirm:${p.id}`}
                                   onClick={() => void confirmPayment(p.id)}
-                                  className="h-6 rounded bg-[#00FF88] px-2 text-[11px] font-semibold text-black"
+                                  className="inline-flex h-6 items-center gap-1 rounded bg-[#00FF88] px-2 text-[11px] font-semibold text-black disabled:opacity-50"
                                 >
+                                  {busyAction === `confirm:${p.id}` && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
                                   Confirm
                                 </button>
                               </div>
@@ -2430,20 +2740,32 @@ export default function AdminDashboard({
                   onChange={(e) => setWorkerUrlInput(e.target.value)}
                   className="glass-input w-full rounded-xl px-3 py-2 font-mono text-xs text-white"
                 />
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <button
                     type="submit"
                     disabled={savingWorker}
-                    className="neon-glow-btn flex-1 rounded-xl bg-[#00FF88] py-2 text-xs font-semibold text-black disabled:opacity-50"
+                    className="neon-glow-btn inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#00FF88] px-3 py-2 text-xs font-semibold text-black disabled:opacity-50"
                   >
+                    {savingWorker && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                     {savingWorker ? 'Saving...' : 'Save Engine Setting'}
                   </button>
                   <button
                     type="button"
+                    disabled={busyAction === 'pingWorker'}
                     onClick={() => void checkEngineStatus()}
-                    className="rounded-xl border border-white/15 bg-black/50 px-4 py-2 text-xs font-semibold text-white hover:border-[#00FF88]"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/50 px-3.5 py-2 text-xs font-semibold text-white hover:border-[#00FF88] disabled:opacity-50"
                   >
+                    {busyAction === 'pingWorker' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                     Test Engine
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyAction === 'pingFleet'}
+                    onClick={() => void pingWorkerFleet()}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#00FF88]/40 bg-[#00FF88]/10 px-3.5 py-2 text-xs font-semibold text-[#00FF88] hover:bg-[#00FF88] hover:text-black disabled:opacity-50"
+                  >
+                    {busyAction === 'pingFleet' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    Ping Fleet
                   </button>
                 </div>
               </form>

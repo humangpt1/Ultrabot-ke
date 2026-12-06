@@ -1665,18 +1665,19 @@ export const store = {
             .returning();
         }
       }
-      const models = await db.select().from(schema.aiModels).where(eq(schema.aiModels.enabled, true));
-      const activeProviders = await db
-        .select({ id: schema.aiProviders.id, name: schema.aiProviders.name, defaultModel: schema.aiProviders.defaultModel })
-        .from(schema.aiProviders)
-        .where(eq(schema.aiProviders.enabled, true));
-
-      const messages = await db
-        .select()
-        .from(schema.botMessages)
-        .where(eq(schema.botMessages.userId, userId))
-        .orderBy(desc(schema.botMessages.createdAt))
-        .limit(100);
+      const [models, activeProviders, messages] = await Promise.all([
+        db.select().from(schema.aiModels).where(eq(schema.aiModels.enabled, true)),
+        db
+          .select({ id: schema.aiProviders.id, name: schema.aiProviders.name, defaultModel: schema.aiProviders.defaultModel })
+          .from(schema.aiProviders)
+          .where(eq(schema.aiProviders.enabled, true)),
+        db
+          .select()
+          .from(schema.botMessages)
+          .where(eq(schema.botMessages.userId, userId))
+          .orderBy(desc(schema.botMessages.createdAt))
+          .limit(100),
+      ]);
       return {
         personality: { ...personality, updatedAt: personality.updatedAt.toISOString() },
         subscription: {
@@ -2261,63 +2262,82 @@ export const store = {
     if (hasNeonUrl()) {
       await ensureNeonTablesAndSeed();
       const db = getNeon();
-      const customers = await db
-        .select({
-          id: schema.users.id,
-          email: schema.users.email,
-          fullName: schema.users.fullName,
-          phone: schema.users.phone,
-          role: schema.users.role,
-          status: schema.users.status,
-          createdAt: schema.users.createdAt,
-          botStatus: schema.botConnections.status,
-          botPhone: schema.botConnections.phoneNumber,
-          botMethod: schema.botConnections.connectionMethod,
-          botLastError: schema.botConnections.lastError,
-          lastActivityAt: schema.botConnections.lastActivityAt,
-          subStatus: schema.subscriptions.status,
-          subPlanId: schema.subscriptions.planId,
-          trialEndsAt: schema.subscriptions.trialEndsAt,
-          currentPeriodEnd: schema.subscriptions.currentPeriodEnd,
-        })
-        .from(schema.users)
-        .leftJoin(schema.botConnections, eq(schema.users.id, schema.botConnections.userId))
-        .leftJoin(schema.subscriptions, eq(schema.users.id, schema.subscriptions.userId))
-        .orderBy(desc(schema.users.createdAt));
-
-      const providers = await db.select().from(schema.aiProviders).orderBy(schema.aiProviders.priority);
-      const models = await db.select().from(schema.aiModels).orderBy(schema.aiModels.id);
-      const plans = await db.select().from(schema.subscriptionPlans).orderBy(schema.subscriptionPlans.priceKes);
-      const recentPayments = await db.select().from(schema.payments).orderBy(desc(schema.payments.createdAt)).limit(40);
-      const logs = await db.select().from(schema.auditLogs).orderBy(desc(schema.auditLogs.createdAt)).limit(50);
-      const usageRows = await db.select().from(schema.aiUsage).orderBy(desc(schema.aiUsage.createdAt)).limit(500);
-      const msgCountRes = await db.select({ count: dSql<number>`count(*)::int` }).from(schema.botMessages);
-      const recentMsgs = await db
-        .select({
-          id: schema.botMessages.id,
-          userId: schema.botMessages.userId,
-          remoteJid: schema.botMessages.remoteJid,
-          direction: schema.botMessages.direction,
-          content: schema.botMessages.content,
-          createdAt: schema.botMessages.createdAt,
-        })
-        .from(schema.botMessages)
-        .orderBy(desc(schema.botMessages.createdAt))
-        .limit(40);
-
-      const failedRows = await db
-        .select({
-          id: schema.botFailedMessages.id,
-          userId: schema.botFailedMessages.userId,
-          remoteJid: schema.botFailedMessages.remoteJid,
-          status: schema.botFailedMessages.status,
-          attempts: schema.botFailedMessages.attempts,
-          errorMessage: schema.botFailedMessages.errorMessage,
-          createdAt: schema.botFailedMessages.createdAt,
-        })
-        .from(schema.botFailedMessages)
-        .orderBy(desc(schema.botFailedMessages.createdAt))
-        .limit(25);
+      const [
+        customers,
+        providers,
+        models,
+        plans,
+        recentPayments,
+        logs,
+        usageRows,
+        msgCountRes,
+        recentMsgs,
+        failedRows,
+        confirmedPayRows,
+      ] = await Promise.all([
+        db
+          .select({
+            id: schema.users.id,
+            email: schema.users.email,
+            fullName: schema.users.fullName,
+            phone: schema.users.phone,
+            role: schema.users.role,
+            status: schema.users.status,
+            createdAt: schema.users.createdAt,
+            botStatus: schema.botConnections.status,
+            botPhone: schema.botConnections.phoneNumber,
+            botMethod: schema.botConnections.connectionMethod,
+            botLastError: schema.botConnections.lastError,
+            lastActivityAt: schema.botConnections.lastActivityAt,
+            subStatus: schema.subscriptions.status,
+            subPlanId: schema.subscriptions.planId,
+            trialEndsAt: schema.subscriptions.trialEndsAt,
+            currentPeriodEnd: schema.subscriptions.currentPeriodEnd,
+          })
+          .from(schema.users)
+          .leftJoin(schema.botConnections, eq(schema.users.id, schema.botConnections.userId))
+          .leftJoin(schema.subscriptions, eq(schema.users.id, schema.subscriptions.userId))
+          .orderBy(desc(schema.users.createdAt)),
+        db.select().from(schema.aiProviders).orderBy(schema.aiProviders.priority),
+        db.select().from(schema.aiModels).orderBy(schema.aiModels.id),
+        db.select().from(schema.subscriptionPlans).orderBy(schema.subscriptionPlans.priceKes),
+        db.select().from(schema.payments).orderBy(desc(schema.payments.createdAt)).limit(40),
+        db.select().from(schema.auditLogs).orderBy(desc(schema.auditLogs.createdAt)).limit(50),
+        db.select().from(schema.aiUsage).orderBy(desc(schema.aiUsage.createdAt)).limit(500),
+        db.select({ count: dSql<number>`count(*)::int` }).from(schema.botMessages),
+        db
+          .select({
+            id: schema.botMessages.id,
+            userId: schema.botMessages.userId,
+            remoteJid: schema.botMessages.remoteJid,
+            direction: schema.botMessages.direction,
+            content: schema.botMessages.content,
+            createdAt: schema.botMessages.createdAt,
+          })
+          .from(schema.botMessages)
+          .orderBy(desc(schema.botMessages.createdAt))
+          .limit(40),
+        db
+          .select({
+            id: schema.botFailedMessages.id,
+            userId: schema.botFailedMessages.userId,
+            remoteJid: schema.botFailedMessages.remoteJid,
+            status: schema.botFailedMessages.status,
+            attempts: schema.botFailedMessages.attempts,
+            errorMessage: schema.botFailedMessages.errorMessage,
+            createdAt: schema.botFailedMessages.createdAt,
+          })
+          .from(schema.botFailedMessages)
+          .orderBy(desc(schema.botFailedMessages.createdAt))
+          .limit(25),
+        db
+          .select({
+            totalKes: dSql<number>`coalesce(sum(${schema.payments.amountKes}), 0)::int`,
+            count: dSql<number>`count(*)::int`,
+          })
+          .from(schema.payments)
+          .where(eq(schema.payments.status, 'CONFIRMED')),
+      ]);
 
       const totalTokens = usageRows.reduce((sum, u) => sum + u.totalTokens, 0);
       const userMap = new Map(customers.map((c) => [c.id, c.phone ? `+${c.phone}` : c.fullName]));
@@ -2335,14 +2355,6 @@ export const store = {
         ).length,
         error: customers.filter((c) => c.botStatus === 'error').length,
       };
-
-      const confirmedPayRows = await db
-        .select({
-          totalKes: dSql<number>`coalesce(sum(${schema.payments.amountKes}), 0)::int`,
-          count: dSql<number>`count(*)::int`,
-        })
-        .from(schema.payments)
-        .where(eq(schema.payments.status, 'CONFIRMED'));
 
       const paymentSummary = {
         totalConfirmedKes: confirmedPayRows[0]?.totalKes ?? 0,

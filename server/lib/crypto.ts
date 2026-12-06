@@ -121,7 +121,12 @@ export function sha256Hex(input: string): string {
 }
 
 export function getWorkerSigningSecret(): string {
-  return cleanEnv('WHATSAPP_WORKER_SECRET') || runtimeAutoWorkerSecret || getMasterSecret();
+  return (
+    cleanEnv('WORKER_SIGNING_SECRET') ||
+    cleanEnv('WHATSAPP_WORKER_SECRET') ||
+    runtimeAutoWorkerSecret ||
+    getMasterSecret()
+  );
 }
 
 export function signWorkerPayload(rawBody: string): { timestamp: string; signature: string } {
@@ -132,4 +137,12 @@ export function signWorkerPayload(rawBody: string): { timestamp: string; signatu
     .update(`${timestamp}.${rawBody}`)
     .digest('hex');
   return { timestamp, signature };
+}
+
+export function signWorkerWsToken(userId: string, sessionId?: string): { ts: string; sig: string } {
+  const secret = getWorkerSigningSecret();
+  const ts = String(Date.now());
+  const canonical = sessionId ? `${ts}.WS:${userId}:${sessionId}` : `${ts}.WS:${userId}`;
+  const sig = crypto.createHmac('sha256', secret).update(canonical).digest('hex');
+  return { ts, sig };
 }

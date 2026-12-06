@@ -56,7 +56,15 @@ import {
   retrieveRelevantChunks,
 } from './lib/knowledge.js';
 import { isGeminiConfigured, runHelperAiChat } from './lib/geminiHelper.js';
-import { callWorker, getWhatsAppEngineMode, isWorkerConfigured } from './lib/workerClient.js';
+import {
+  callWorker,
+  callWorkerFeature,
+  createSignedWorkerWsUrl,
+  getWhatsAppEngineMode,
+  isWorkerConfigured,
+  pingExternalWorkerKeepAlive,
+  WorkerFeatureError,
+} from './lib/workerClient.js';
 
 const ADMIN_PHONE = normalizeLoginPhone(
   cleanEnv('ADMIN_PHONE') || cleanEnv('WORKER_ADMIN_PIN') || '0746100508'
@@ -191,10 +199,34 @@ export async function createApp() {
     }
   });
 
+  // Vercel / external fleet keep-alive cron endpoint
+  app.get('/api/cron/whatsapp-keepalive', async (req, res) => {
+    try {
+      const cronSecret = cleanEnv('CRON_SECRET');
+      if (cronSecret) {
+        if (req.headers.authorization !== `Bearer ${cronSecret}`) {
+          res.status(401).json({ error: 'Unauthorized' });
+          return;
+        }
+      } else {
+        const admin = await getSessionUser(req);
+        if (!admin || admin.role !== 'admin') {
+          res.status(401).json({ error: 'Unauthorized' });
+          return;
+        }
+      }
+      const result = await pingExternalWorkerKeepAlive();
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Fleet keepalive error' });
+    }
+  });
+
   // Public subscription plans for landing pricing cards
   app.get('/api/plans', async (_req, res) => {
     try {
       const plans = await store.listPublicPlans();
+      res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
       res.json({ plans });
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load plans' });
@@ -533,6 +565,418 @@ export async function createApp() {
       res.json({ ok: true, status: 'reconnecting' });
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'Reconnect failed' });
+    }
+  });
+
+  const handleWorkerFeatureError = (res: Response, err: unknown, fallbackMsg: string) => {
+    if (err instanceof WorkerFeatureError) {
+      res.status(err.statusCode).json({
+        error: err.message,
+        requiresWorkerUpgrade: err.requiresWorkerUpgrade,
+      });
+      return;
+    }
+    res.status(502).json({ error: err instanceof Error ? err.message : fallbackMsg });
+  };
+
+  // === v3.0.0 Realtime WebSocket Token & Always-On Channel Guard ===
+  app.get('/api/whatsapp/ws-token', async (req, res) => {
+    try {
+      const user = await requireAuthUser(req, res);
+      if (!user) return;
+      const conn = await store.getOrCreateBotConnection(user.id);
+      const sessionId = typeof req.query.sessionId === 'string' && req.query.sessionId.trim()
+        ? req.query.sessionId.trim()
+        : conn.sessionId;
+      if (sessionId !== conn.sessionId) {
+        res.status(403).json({ error: 'Forbidden session reference' });
+        return;
+      }
+      const wsUrl = await createSignedWorkerWsUrl(user.id, sessionId);
+      res.json({ ok: true, supported: Boolean(wsUrl), wsUrl, sessionId });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Unable to create WebSocket token' });
+    }
+  });
+
+  const ensureChannelHandler = async (req: Request, res: Response) => {
+    try {
+      const user = await requireAuthUser(req, res);
+      if (!user) return;
+      const conn = await store.getOrCreateBotConnection(user.id);
+      try {
+        const result = await callWorkerFeature('/internal/whatsapp/channel/ensure', {
+          userId: user.id,
+          sessionId: conn.sessionId,
+          waitMs: 4500,
+        });
+        res.json(result);
+      } catch (err) {
+        if (err instanceof WorkerFeatureError && err.requiresWorkerUpgrade) {
+          res.json({
+            ok: true,
+            userId: user.id,
+            sessionId: conn.sessionId,
+            paired: Boolean(conn.encryptedCreds || conn.status === 'connected'),
+            status: conn.status,
+            alive: conn.status === 'connected',
+            recovered: false,
+            alwaysOnline: false,
+            requiresWorkerUpgrade: true,
+            lastActivityAt: conn.lastActivityAt,
+            lastError: conn.lastError,
+          });
+          return;
+        }
+        handleWorkerFeatureError(res, err, 'Unable to verify channel');
+      }
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Channel check failed' });
+    }
+  };
+  app.get('/api/whatsapp/channel/ensure', ensureChannelHandler);
+  app.post('/api/whatsapp/channel/ensure', rateLimit('wa-ensure', 30, 60_000), ensureChannelHandler);
+
+  app.get('/api/whatsapp/diagnostics', async (req, res) => {
+    try {
+      const user = await requireAuthUser(req, res);
+      if (!user) return;
+      const conn = await store.getOrCreateBotConnection(user.id);
+      const data = await callWorkerFeature('/internal/whatsapp/diagnostics', {
+        userId: user.id,
+        sessionId: conn.sessionId,
+      });
+      res.json(data);
+    } catch (err) {
+      handleWorkerFeatureError(res, err, 'Unable to load diagnostics');
+    }
+  });
+
+  // === v3.0.0 Contacts & LID Directory ===
+  app.get('/api/whatsapp/contacts', async (req, res) => {
+    try {
+      const user = await requireAuthUser(req, res);
+      if (!user) return;
+      const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 120) : undefined;
+      const resolutionStatus = typeof req.query.resolutionStatus === 'string' ? req.query.resolutionStatus : undefined;
+      const statusWatchMode = typeof req.query.statusWatchMode === 'string' ? req.query.statusWatchMode : undefined;
+      const includeGroups = req.query.includeGroups !== 'false';
+      const data = await callWorkerFeature('/internal/whatsapp/contacts/list', {
+        userId: user.id,
+        search,
+        resolutionStatus,
+        statusWatchMode,
+        includeGroups,
+        limit: 150,
+      });
+      res.json(data);
+    } catch (err) {
+      handleWorkerFeatureError(res, err, 'Unable to load contacts');
+    }
+  });
+
+  app.post('/api/whatsapp/contacts', rateLimit('wa-contacts-sync', 15, 60_000), async (req, res) => {
+    try {
+      const user = await requireAuthUser(req, res);
+      if (!user) return;
+      const conn = await store.getOrCreateBotConnection(user.id);
+      const data = await callWorkerFeature('/internal/whatsapp/contacts/sync', {
+        userId: user.id,
+        sessionId: conn.sessionId,
+      });
+      res.json(data);
+    } catch (err) {
+      handleWorkerFeatureError(res, err, 'Contact sync failed');
+    }
+  });
+
+  app.patch('/api/whatsapp/contacts', async (req, res) => {
+    try {
+      const user = await requireAuthUser(req, res);
+      if (!user) return;
+      const parsed = z
+        .object({
+          idOrJid: z.string().trim().min(2).max(160),
+          statusWatchMode: z.enum(['default', 'watch', 'exclude']).optional(),
+          customNotes: z.string().max(600).optional(),
+          displayName: z.string().max(120).optional(),
+        })
+        .safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid contact update' });
+        return;
+      }
+      const conn = await store.getOrCreateBotConnection(user.id);
+      const data = await callWorkerFeature('/internal/whatsapp/contacts/update', {
+        userId: user.id,
+        sessionId: conn.sessionId,
+        ...parsed.data,
+      });
+      res.json(data);
+    } catch (err) {
+      handleWorkerFeatureError(res, err, 'Unable to update contact');
+    }
+  });
+
+  // === v3.0.0 Priority Status Viewer ===
+  app.get('/api/whatsapp/statuses', async (req, res) => {
+    try {
+      const user = await requireAuthUser(req, res);
+      if (!user) return;
+      const mediaType = typeof req.query.mediaType === 'string' ? req.query.mediaType : undefined;
+      const contactQuery = typeof req.query.contactQuery === 'string' ? req.query.contactQuery.slice(0, 120) : undefined;
+      const includeExpired = req.query.includeExpired === 'true';
+      const [list, prefs] = await Promise.all([
+        callWorkerFeature<Record<string, unknown>>('/internal/whatsapp/statuses/list', {
+          userId: user.id,
+          mediaType,
+          contactQuery,
+          includeExpired,
+          limit: 80,
+        }),
+        callWorkerFeature<{ preferences?: unknown }>('/internal/whatsapp/statuses/preferences', {
+          userId: user.id,
+          action: 'get',
+        }),
+      ]);
+      res.json({ ...list, preferences: prefs.preferences ?? null });
+    } catch (err) {
+      handleWorkerFeatureError(res, err, 'Unable to load status viewer');
+    }
+  });
+
+  app.post('/api/whatsapp/statuses', rateLimit('wa-status-dl', 25, 60_000), async (req, res) => {
+    try {
+      const user = await requireAuthUser(req, res);
+      if (!user) return;
+      const parsed = z.object({ statusId: z.string().trim().min(1).max(160) }).safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Select a valid status item to download' });
+        return;
+      }
+      const conn = await store.getOrCreateBotConnection(user.id);
+      const data = await callWorkerFeature('/internal/whatsapp/statuses/download', {
+        userId: user.id,
+        sessionId: conn.sessionId,
+        statusId: parsed.data.statusId,
+      });
+      res.json(data);
+    } catch (err) {
+      handleWorkerFeatureError(res, err, 'Status download failed');
+    }
+  });
+
+  app.patch('/api/whatsapp/statuses', async (req, res) => {
+    try {
+      const user = await requireAuthUser(req, res);
+      if (!user) return;
+      const parsed = z
+        .object({
+          enabled: z.boolean().optional(),
+          monitorMode: z.enum(['all', 'selected', 'exclude']).optional(),
+          autoDownloadToOwner: z.boolean().optional(),
+          notifyOnStatus: z.boolean().optional(),
+          filterImages: z.boolean().optional(),
+          filterVideos: z.boolean().optional(),
+          filterTexts: z.boolean().optional(),
+          watchedJids: z.array(z.string()).optional(),
+          excludedJids: z.array(z.string()).optional(),
+        })
+        .safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Invalid status preferences' });
+        return;
+      }
+      const data = await callWorkerFeature('/internal/whatsapp/statuses/preferences', {
+        userId: user.id,
+        action: 'update',
+        ...parsed.data,
+      });
+      res.json(data);
+    } catch (err) {
+      handleWorkerFeatureError(res, err, 'Unable to save status preferences');
+    }
+  });
+
+  // === v3.0.0 Modular Bot Settings ===
+  app.get('/api/whatsapp/settings', async (req, res) => {
+    try {
+      const user = await requireAuthUser(req, res);
+      if (!user) return;
+      const data = await callWorkerFeature('/internal/whatsapp/settings', {
+        userId: user.id,
+        action: 'get',
+      });
+      res.json(data);
+    } catch (err) {
+      handleWorkerFeatureError(res, err, 'Unable to load bot automation settings');
+    }
+  });
+
+  app.put('/api/whatsapp/settings', async (req, res) => {
+    try {
+      const user = await requireAuthUser(req, res);
+      if (!user) return;
+      const parsed = z
+        .object({
+          commandPrefix: z.string().trim().min(1).max(3).optional(),
+          aiEnabled: z.boolean().optional(),
+          autoReplyEnabled: z.boolean().optional(),
+          aiModel: z.string().max(140).nullable().optional(),
+          language: z.string().max(40).optional(),
+          responseStyle: z.enum(['concise', 'natural', 'detailed']).optional(),
+          flirtLevel: z.enum(['off', 'subtle', 'playful', 'romantic']).optional(),
+          personaGender: z.enum(['neutral', 'female', 'male', 'custom']).optional(),
+          personaAge: z.number().int().min(18).max(99).nullable().optional(),
+          personaVibe: z.string().max(60).optional(),
+          memoryEnabled: z.boolean().optional(),
+          groupManagementEnabled: z.boolean().optional(),
+          welcomeEnabled: z.boolean().optional(),
+          welcomeMessage: z.string().max(600).nullable().optional(),
+          goodbyeEnabled: z.boolean().optional(),
+          goodbyeMessage: z.string().max(600).nullable().optional(),
+          antiLinkEnabled: z.boolean().optional(),
+          antiSpamEnabled: z.boolean().optional(),
+          maxWarnings: z.number().int().min(1).max(10).optional(),
+          statusViewerEnabled: z.boolean().optional(),
+          mediaToolsEnabled: z.boolean().optional(),
+          schedulingEnabled: z.boolean().optional(),
+          utilitiesEnabled: z.boolean().optional(),
+        })
+        .safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid settings payload' });
+        return;
+      }
+      const data = await callWorkerFeature('/internal/whatsapp/settings', {
+        userId: user.id,
+        action: 'update',
+        ...parsed.data,
+      });
+      res.json(data);
+    } catch (err) {
+      handleWorkerFeatureError(res, err, 'Unable to update bot automation settings');
+    }
+  });
+
+  // === v3.0.0 Scheduled Messages & Retries ===
+  app.get('/api/whatsapp/schedules', async (req, res) => {
+    try {
+      const user = await requireAuthUser(req, res);
+      if (!user) return;
+      const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+      const data = await callWorkerFeature('/internal/whatsapp/schedules', {
+        userId: user.id,
+        action: 'list',
+        status,
+        limit: 50,
+      });
+      res.json(data);
+    } catch (err) {
+      handleWorkerFeatureError(res, err, 'Unable to load schedules');
+    }
+  });
+
+  app.post('/api/whatsapp/schedules', rateLimit('wa-schedules', 25, 60_000), async (req, res) => {
+    try {
+      const user = await requireAuthUser(req, res);
+      if (!user) return;
+      const parsed = z
+        .object({
+          to: z.string().trim().min(5).max(120),
+          content: z.string().trim().min(1).max(2500),
+          sendAt: z.string().trim().min(10).max(60),
+          recurrence: z.enum(['none', 'daily', 'weekly']).default('none'),
+        })
+        .safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid scheduled message' });
+        return;
+      }
+      const conn = await store.getOrCreateBotConnection(user.id);
+      const data = await callWorkerFeature('/internal/whatsapp/schedules', {
+        userId: user.id,
+        sessionId: conn.sessionId,
+        action: 'create',
+        ...parsed.data,
+      });
+      res.status(201).json(data);
+    } catch (err) {
+      handleWorkerFeatureError(res, err, 'Unable to schedule message');
+    }
+  });
+
+  app.delete('/api/whatsapp/schedules', async (req, res) => {
+    try {
+      const user = await requireAuthUser(req, res);
+      if (!user) return;
+      const id = typeof req.query.id === 'string' ? req.query.id : String(req.body?.id || '');
+      if (!id) {
+        res.status(400).json({ error: 'Schedule ID required' });
+        return;
+      }
+      const data = await callWorkerFeature('/internal/whatsapp/schedules', {
+        userId: user.id,
+        action: 'cancel',
+        id,
+      });
+      res.json(data);
+    } catch (err) {
+      handleWorkerFeatureError(res, err, 'Unable to cancel schedule');
+    }
+  });
+
+  app.get('/api/whatsapp/retries', async (req, res) => {
+    try {
+      const user = await requireAuthUser(req, res);
+      if (!user) return;
+      const data = await callWorkerFeature('/internal/whatsapp/retries', {
+        userId: user.id,
+        action: 'list',
+      });
+      res.json(data);
+    } catch (err) {
+      handleWorkerFeatureError(res, err, 'Unable to load retry queue');
+    }
+  });
+
+  app.post('/api/whatsapp/retries', async (req, res) => {
+    try {
+      const user = await requireAuthUser(req, res);
+      if (!user) return;
+      const parsed = z.object({ id: z.string().trim().min(1).max(160) }).safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Retry ID required' });
+        return;
+      }
+      const data = await callWorkerFeature('/internal/whatsapp/retries', {
+        userId: user.id,
+        action: 'retry',
+        id: parsed.data.id,
+      });
+      res.json(data);
+    } catch (err) {
+      handleWorkerFeatureError(res, err, 'Unable to queue retry');
+    }
+  });
+
+  app.delete('/api/whatsapp/retries', async (req, res) => {
+    try {
+      const user = await requireAuthUser(req, res);
+      if (!user) return;
+      const id = typeof req.query.id === 'string' ? req.query.id : String(req.body?.id || '');
+      if (!id) {
+        res.status(400).json({ error: 'Retry ID required' });
+        return;
+      }
+      const data = await callWorkerFeature('/internal/whatsapp/retries', {
+        userId: user.id,
+        action: 'cancel',
+        id,
+      });
+      res.json(data);
+    } catch (err) {
+      handleWorkerFeatureError(res, err, 'Unable to cancel retry');
     }
   });
 
@@ -2586,6 +3030,22 @@ export async function createApp() {
       res.json({ ok: true, engine, remoteHealthy });
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'Unable to check engine' });
+    }
+  });
+
+  app.post('/api/admin/worker/ping-fleet', async (req, res) => {
+    try {
+      const admin = await requireAdminUser(req, res);
+      if (!admin) return;
+      const result = await pingExternalWorkerKeepAlive();
+      await store.logAudit({
+        actorUserId: admin.id,
+        action: 'admin.worker.ping_fleet',
+        targetType: 'system_settings',
+      });
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Fleet keepalive ping failed' });
     }
   });
 

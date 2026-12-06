@@ -23,6 +23,7 @@ import {
   type WorkerCapabilitiesMap,
 } from '../../shared/botTypes';
 import { apiFetch } from '../lib/api';
+import { CompactListSkeleton } from './LoadingSkeletons';
 
 interface WaConnectionState {
   sessionId: string;
@@ -101,11 +102,19 @@ function getWhatsAppDeepLink(): { href: string; isAndroid: boolean } {
   };
 }
 
-export default function WhatsAppConnectCard({ onConnectedChange }: { onConnectedChange?: () => void }) {
+export default function WhatsAppConnectCard({
+  onConnectedChange,
+  isLiveWs = false,
+}: {
+  onConnectedChange?: () => void;
+  isLiveWs?: boolean;
+}) {
   const [wa, setWa] = useState<WaConnectionState | null>(null);
   const [method, setMethod] = useState<'qr' | 'pairing_code'>('pairing_code');
   const [phoneInput, setPhoneInput] = useState('');
   const [busy, setBusy] = useState(false);
+  const [ensuringChannel, setEnsuringChannel] = useState(false);
+  const [channelNotice, setChannelNotice] = useState('');
   const [copiedCode, setCopiedCode] = useState(false);
   const [autoCopyHint, setAutoCopyHint] = useState('');
   const [openAppNotice, setOpenAppNotice] = useState('');
@@ -256,6 +265,7 @@ export default function WhatsAppConnectCard({ onConnectedChange }: { onConnected
     if (busy) return;
     setBusy(true);
     setError('');
+    setChannelNotice('');
     try {
       await apiFetch('/api/whatsapp/reconnect', { method: 'POST' });
       await loadState();
@@ -263,6 +273,29 @@ export default function WhatsAppConnectCard({ onConnectedChange }: { onConnected
       setError(err instanceof Error ? err.message : 'Reconnect failed');
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleEnsureChannel() {
+    if (ensuringChannel) return;
+    setEnsuringChannel(true);
+    setError('');
+    setChannelNotice('');
+    try {
+      const res = await apiFetch<{ status?: string; source?: string; detail?: string }>(
+        '/api/whatsapp/channel/ensure',
+        { method: 'POST' }
+      );
+      setChannelNotice(
+        res.status === 'connected'
+          ? 'Channel verified online and active.'
+          : res.detail || `Channel ensure check completed (${res.status || 'reconnecting'}).`
+      );
+      await loadState();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to verify WhatsApp channel');
+    } finally {
+      setEnsuringChannel(false);
     }
   }
 
@@ -279,6 +312,7 @@ export default function WhatsAppConnectCard({ onConnectedChange }: { onConnected
   }
 
   const isConnected = wa?.status === 'connected';
+  const isReconnecting = wa?.status === 'reconnecting' && !wa?.authAlert;
   const isPendingHandshake =
     wa?.status === 'initializing' ||
     wa?.status === 'connecting' ||
@@ -363,6 +397,9 @@ export default function WhatsAppConnectCard({ onConnectedChange }: { onConnected
               Worker: <strong className="text-zinc-200">{wa.workerConfigured ? 'Healthy & Online' : 'Standby'}</strong>
               {wa.workerHealth.workerVersion ? ` · v${wa.workerHealth.workerVersion}` : ''}
               {wa.workerHealth.workerDatabase ? ` · DB ${wa.workerHealth.workerDatabase}` : ''}
+              <span className={isLiveWs ? 'text-[#00FF88]' : 'text-zinc-400'}>
+                {' '}· {isLiveWs ? 'Live WebSocket' : 'Sync Polling'}
+              </span>
             </span>
             <span className="font-mono tabular-nums">
               {wa.workerHealth.connectedSessions} connected socket{wa.workerHealth.connectedSessions === 1 ? '' : 's'}
@@ -416,7 +453,11 @@ export default function WhatsAppConnectCard({ onConnectedChange }: { onConnected
           </div>
         )}
 
-        {isConnected ? (
+        {!wa ? (
+          <div className="mt-5">
+            <CompactListSkeleton rows={3} />
+          </div>
+        ) : isConnected ? (
           <div className="mt-5 space-y-5">
             <div className="rounded-xl border border-[#00FF88]/30 bg-[#00FF88]/10 px-4 py-3 text-sm text-[#00FF88]">
               Always Online 24/7 — Confirmed by worker. Your WhatsApp bot stays connected and keeps replying
@@ -450,14 +491,30 @@ export default function WhatsAppConnectCard({ onConnectedChange }: { onConnected
               </div>
             </div>
 
+            {channelNotice && (
+              <p className="rounded-xl border border-[#00FF88]/30 bg-[#00FF88]/10 px-3.5 py-2 text-xs text-[#00FF88]">
+                {channelNotice}
+              </p>
+            )}
+
             <div className="flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={() => void handleEnsureChannel()}
+                disabled={ensuringChannel || busy}
+                className="inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap rounded-xl border border-[#00FF88]/40 bg-[#00FF88]/10 px-4 py-2 text-xs font-semibold text-[#00FF88] transition-colors hover:bg-[#00FF88]/20 disabled:opacity-50"
+              >
+                {ensuringChannel ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />}
+                {ensuringChannel ? 'Verifying Channel...' : 'Verify Channel'}
+              </button>
               <button
                 type="button"
                 onClick={handleReconnect}
                 disabled={busy}
                 className="inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap rounded-xl border border-white/15 bg-black/50 px-4 py-2 text-xs font-semibold text-white transition-colors hover:border-[#00FF88] disabled:opacity-50"
               >
-                <RefreshCw className="h-3.5 w-3.5" /> Reconnect Bot
+                {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                Reconnect Bot
               </button>
               <button
                 type="button"
@@ -467,6 +524,52 @@ export default function WhatsAppConnectCard({ onConnectedChange }: { onConnected
               >
                 <Power className="h-3.5 w-3.5" /> Disconnect WhatsApp
               </button>
+            </div>
+          </div>
+        ) : isReconnecting ? (
+          <div className="mt-5 space-y-4">
+            <div className="rounded-xl border border-amber-500/35 bg-amber-950/25 p-4 sm:p-5">
+              <div className="flex items-start gap-3">
+                <Loader2 className="mt-0.5 h-5 w-5 shrink-0 animate-spin text-amber-300" />
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-amber-200">Reconnecting automatically…</p>
+                  <p className="text-xs leading-relaxed text-zinc-300">
+                    Your linked WhatsApp credentials are safely preserved on the worker. Avoid scanning a new QR code
+                    unless you intentionally want to replace this device link.
+                  </p>
+                </div>
+              </div>
+
+              {channelNotice && (
+                <p className="mt-3 rounded-lg border border-[#00FF88]/30 bg-black/40 px-3 py-2 text-xs text-[#00FF88]">
+                  {channelNotice}
+                </p>
+              )}
+              {(error || wa?.lastError) && (
+                <p className="mt-3 rounded-lg border border-red-900/60 bg-red-950/35 px-3 py-2 text-xs text-red-300">
+                  {error || wa?.lastError}
+                </p>
+              )}
+
+              <div className="mt-4 flex flex-wrap gap-2.5">
+                <button
+                  type="button"
+                  disabled={ensuringChannel || busy}
+                  onClick={() => void handleEnsureChannel()}
+                  className="neon-glow-btn inline-flex min-h-[40px] items-center gap-2 whitespace-nowrap rounded-xl bg-[#00FF88] px-4 py-2 text-xs font-semibold text-black disabled:opacity-50"
+                >
+                  {ensuringChannel ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                  {ensuringChannel ? 'Ensuring Channel...' : 'Verify / Ensure Channel'}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleDisconnect}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-red-900/60 bg-red-950/30 px-4 py-2 text-xs font-semibold text-red-400 hover:bg-red-950/60 disabled:opacity-50"
+                >
+                  <Power className="h-3.5 w-3.5" /> Disconnect
+                </button>
+              </div>
             </div>
           </div>
         ) : (
