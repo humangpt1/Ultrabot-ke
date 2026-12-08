@@ -5,6 +5,16 @@ import { initUiTextScale } from './lib/textScale';
 import './index.css';
 
 initUiTextScale();
-registerSW({ immediate: true });
+
+try {
+  registerSW({
+    immediate: true,
+    onRegisterError() {
+      // Non-fatal in restricted WebViews or private contexts
+    },
+  });
+} catch {
+  // Ignore SW registration errors so the app always boots
+}
 
 createRoot(document.getElementById('root')!).render(<App />);

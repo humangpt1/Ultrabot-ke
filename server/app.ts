@@ -139,8 +139,11 @@ export async function createApp() {
   if (process.env.VERCEL !== '1' && process.env.VERCEL !== 'true') {
     const engineOnBoot = await getWhatsAppEngineMode();
     if (engineOnBoot.mode === 'built-in') {
-      import('./lib/whatsappEngine.js')
-        .then(({ embeddedWhatsAppEngine }) => embeddedWhatsAppEngine.restoreOnBoot())
+      const localEnginePath = ['./lib/', 'whatsappEngine', '.js'].join('');
+      import(localEnginePath)
+        .then(({ embeddedWhatsAppEngine }: typeof import('./lib/whatsappEngine.js')) =>
+          embeddedWhatsAppEngine.restoreOnBoot()
+        )
         .catch((err) => console.error('[Ultimate Bot] Engine boot warning:', err));
     }
   }
@@ -402,32 +405,52 @@ export async function createApp() {
   });
 
   app.post('/api/auth/logout', async (req, res) => {
-    await revokeSession(req, res);
-    res.json({ ok: true });
+    try {
+      await revokeSession(req, res);
+      res.json({ ok: true });
+    } catch {
+      res.json({ ok: true });
+    }
   });
 
   app.get('/api/auth/me', async (req, res) => {
-    const user = await getSessionUser(req);
-    if (!user) {
-      res.status(401).json({ authenticated: false, user: null });
-      return;
+    try {
+      const user = await getSessionUser(req);
+      if (!user) {
+        res.status(401).json({ authenticated: false, user: null });
+        return;
+      }
+      await refreshSessionIfPresent(req, res);
+      const grace = await store.getSystemSetting<{ expiresAt?: number }>(`pw_grace:${user.id}`);
+      const mustSetPassword = Boolean(grace?.expiresAt && grace.expiresAt > Date.now());
+      res.json({ authenticated: true, user: sanitizeUser(user), mustSetPassword });
+    } catch (err) {
+      res.status(503).json({
+        authenticated: false,
+        user: null,
+        error: err instanceof Error ? err.message : 'Session check unavailable',
+      });
     }
-    await refreshSessionIfPresent(req, res);
-    const grace = await store.getSystemSetting<{ expiresAt?: number }>(`pw_grace:${user.id}`);
-    const mustSetPassword = Boolean(grace?.expiresAt && grace.expiresAt > Date.now());
-    res.json({ authenticated: true, user: sanitizeUser(user), mustSetPassword });
   });
 
   app.get('/api/auth/session', async (req, res) => {
-    const user = await getSessionUser(req);
-    if (!user) {
-      res.json({ authenticated: false, user: null });
-      return;
+    try {
+      const user = await getSessionUser(req);
+      if (!user) {
+        res.json({ authenticated: false, user: null });
+        return;
+      }
+      await refreshSessionIfPresent(req, res);
+      const grace = await store.getSystemSetting<{ expiresAt?: number }>(`pw_grace:${user.id}`);
+      const mustSetPassword = Boolean(grace?.expiresAt && grace.expiresAt > Date.now());
+      res.json({ authenticated: true, user: sanitizeUser(user), mustSetPassword });
+    } catch (err) {
+      res.status(503).json({
+        authenticated: false,
+        user: null,
+        error: err instanceof Error ? err.message : 'Session check unavailable',
+      });
     }
-    await refreshSessionIfPresent(req, res);
-    const grace = await store.getSystemSetting<{ expiresAt?: number }>(`pw_grace:${user.id}`);
-    const mustSetPassword = Boolean(grace?.expiresAt && grace.expiresAt > Date.now());
-    res.json({ authenticated: true, user: sanitizeUser(user), mustSetPassword });
   });
 
   // === Forgot Password & Relink via Last Connected WhatsApp Device ===

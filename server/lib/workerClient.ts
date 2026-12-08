@@ -7,6 +7,11 @@ function isRunningOnVercel(): boolean {
   return process.env.VERCEL === '1' || process.env.VERCEL === 'true';
 }
 
+async function loadLocalEmbeddedEngine() {
+  const localEnginePath = ['./', 'whatsappEngine', '.js'].join('');
+  return (await import(localEnginePath)) as typeof import('./whatsappEngine.js');
+}
+
 export async function isExternalWorkerReachable(remoteUrl?: string): Promise<boolean> {
   const url = (remoteUrl ?? (await store.getWorkerUrl())).trim();
   if (!url) return false;
@@ -147,7 +152,7 @@ export async function getWhatsAppEngineMode(options?: { bypassCache?: boolean })
     };
   }
 
-  const { embeddedWhatsAppEngine } = await import('./whatsappEngine.js');
+  const { embeddedWhatsAppEngine } = await loadLocalEmbeddedEngine();
   return {
     ready: true,
     mode: 'built-in',
@@ -280,7 +285,7 @@ export async function callWorker<T = Record<string, unknown>>(
     );
   }
 
-  const { embeddedWhatsAppEngine } = await import('./whatsappEngine.js');
+  const { embeddedWhatsAppEngine } = await loadLocalEmbeddedEngine();
   if (path === '/internal/whatsapp/connect' || path === '/internal/whatsapp/reconnect') {
     const codeResult = await embeddedWhatsAppEngine.startSession({
       userId: String(payload.userId),

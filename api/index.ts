@@ -8,7 +8,20 @@ function sanitizeStartupError(err: unknown): string {
   return raw.replace(/postgres(?:ql)?:\/\/[^\s'"]+/gi, '[database-url]');
 }
 
+function restoreOriginalApiPath(req: Request) {
+  if (!req.url || req.url === '/api/index' || req.url.startsWith('/api/index?')) {
+    const headerPath =
+      (req.headers['x-vercel-original-url'] as string | undefined) ||
+      (req.headers['x-invoke-path'] as string | undefined);
+    if (headerPath && headerPath.startsWith('/api/') && !headerPath.startsWith('/api/index')) {
+      req.url = headerPath;
+    }
+  }
+}
+
 export default async function handler(req: Request, res: Response) {
+  restoreOriginalApiPath(req);
+
   let app: Awaited<ReturnType<typeof createApp>>;
   try {
     if (!cachedAppPromise) {

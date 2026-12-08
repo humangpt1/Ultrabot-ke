@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Component, type ComponentType, type ErrorInfo, type ReactNode, lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, apiFetch, setAuthToken } from './lib/api';
 import { readLocalDraft, writeLocalDraft } from './lib/draftStorage';
 import type { AuthSuccessOptions, SessionUser } from './components/AuthView';
@@ -9,11 +9,80 @@ import {
 import NeonBootLoader from './components/NeonBootLoader';
 import { OfflineIndicator } from './components/PWAInstallButton';
 
-const LandingView = lazy(() => import('./components/LandingView'));
-const AuthView = lazy(() => import('./components/AuthView'));
-const CustomerDashboard = lazy(() => import('./components/CustomerDashboard'));
-const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
-const HelperAiWidget = lazy(() => import('./components/HelperAiWidget'));
+const CHUNK_RELOAD_KEY = 'ub_chunk_reloaded';
+
+function lazyWithRetry<T extends ComponentType<any>>(factory: () => Promise<{ default: T }>) {
+  return lazy(async () => {
+    try {
+      const mod = await factory();
+      try {
+        window.sessionStorage.removeItem(CHUNK_RELOAD_KEY);
+      } catch {
+        // ignore
+      }
+      return mod;
+    } catch (err) {
+      if (typeof window !== 'undefined') {
+        let alreadyReloaded = false;
+        try {
+          alreadyReloaded = window.sessionStorage.getItem(CHUNK_RELOAD_KEY) === '1';
+          if (!alreadyReloaded) {
+            window.sessionStorage.setItem(CHUNK_RELOAD_KEY, '1');
+            window.location.reload();
+          }
+        } catch {
+          // ignore
+        }
+      }
+      throw err;
+    }
+  });
+}
+
+class AppErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
+  constructor(props: { children: ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('[Ultimate Bot] Render error:', error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="flex min-h-screen items-center justify-center bg-[#080B10] px-4 text-center text-[#F1F5F9]">
+          <div className="glass-card w-full max-w-sm rounded-2xl p-6">
+            <img src="/icon.svg" alt="Ultimate Bot" className="mx-auto h-11 w-11 rounded-xl" />
+            <h1 className="mt-4 font-display text-lg font-semibold text-white">App Updated or Interrupted</h1>
+            <p className="mt-2 text-xs leading-relaxed text-[#94A3B8]">
+              Reload to fetch the latest Ultimate Bot interface.
+            </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="neon-glow-btn mt-5 inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-[#10B981] px-4 py-2.5 text-sm font-semibold text-[#04120B] hover:bg-[#34D399]"
+            >
+              Reload App
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+const LandingView = lazyWithRetry(() => import('./components/LandingView'));
+const AuthView = lazyWithRetry(() => import('./components/AuthView'));
+const CustomerDashboard = lazyWithRetry(() => import('./components/CustomerDashboard'));
+const AdminDashboard = lazyWithRetry(() => import('./components/AdminDashboard'));
+const HelperAiWidget = lazyWithRetry(() => import('./components/HelperAiWidget'));
 
 type AppView = 'landing' | 'login' | 'register' | 'dashboard' | 'admin';
 
@@ -256,12 +325,12 @@ export default function App() {
   }
 
   return (
-    <>
+    <AppErrorBoundary>
       <OfflineIndicator />
       <Suspense fallback={suspenseFallback}>{content}</Suspense>
       <Suspense fallback={null}>
         <HelperAiWidget contextHint={view} />
       </Suspense>
-    </>
+    </AppErrorBoundary>
   );
 }
