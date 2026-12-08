@@ -237,19 +237,19 @@ export default function BotPlayground({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="flex items-center gap-2 font-display text-lg font-semibold text-white">
-              <Sparkles className="h-4 w-4 text-[#00FF88]" /> Live Playground &amp; Comparison
+              <Sparkles className="h-4 w-4 text-[#34D399]" /> Live Playground &amp; Comparison
             </h2>
             <p className="mt-0.5 font-mono text-xs tabular-nums text-zinc-400">
               {readyDocCount} indexed Knowledge Base doc{readyDocCount === 1 ? '' : 's'} active · prefix{' '}
               {commandPrefix}
             </p>
           </div>
-          <div className="flex rounded-xl border border-white/10 bg-black/50 p-1 text-xs">
+          <div className="flex rounded-xl border border-white/10 bg-[#0D121A]/85 p-1 text-xs">
             <button
               type="button"
               onClick={() => setMode('chat')}
               className={`min-h-[38px] rounded-lg px-3.5 py-1.5 font-semibold transition-colors ${
-                mode === 'chat' ? 'bg-[#00FF88] text-black' : 'text-zinc-400 hover:text-white'
+                mode === 'chat' ? 'bg-[#10B981] text-[#04120B]' : 'text-zinc-400 hover:text-white'
               }`}
             >
               Multi-Turn Chat
@@ -258,7 +258,7 @@ export default function BotPlayground({
               type="button"
               onClick={() => setMode('compare')}
               className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-semibold transition-colors ${
-                mode === 'compare' ? 'bg-[#00FF88] text-black' : 'text-zinc-400 hover:text-white'
+                mode === 'compare' ? 'bg-[#10B981] text-[#04120B]' : 'text-zinc-400 hover:text-white'
               }`}
             >
               <Columns2 className="h-3.5 w-3.5" /> Side-by-Side Compare
@@ -301,7 +301,7 @@ export default function BotPlayground({
                   type="button"
                   disabled={sending}
                   onClick={() => void runChatTurn(prompt)}
-                  className="rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-zinc-200 transition-colors hover:border-[#00FF88]/50 hover:text-[#00FF88]"
+                  className="rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-zinc-200 transition-colors hover:border-[#10B981]/50 hover:text-[#34D399]"
                 >
                   {sc.label}
                 </button>
@@ -309,7 +309,7 @@ export default function BotPlayground({
             })}
           </div>
 
-          <div className="max-h-[420px] min-h-[240px] space-y-3 overflow-y-auto rounded-xl border border-white/10 bg-black/60 p-4 text-sm">
+          <div className="max-h-[420px] min-h-[240px] space-y-3 overflow-y-auto rounded-xl border border-white/10 bg-[#0D121A]/85 p-4 text-sm">
             {turns.length === 0 ? (
               <p className="py-12 text-center text-xs text-zinc-500">
                 Pick any scenario above or type a message below to have a multi-turn test conversation with your bot.
@@ -323,12 +323,12 @@ export default function BotPlayground({
                   <div
                     className={`max-w-[90%] space-y-2 rounded-2xl px-4 py-3 ${
                       turn.role === 'user'
-                        ? 'border border-[#00FF88]/40 bg-[#00FF88]/10 text-white'
+                        ? 'border border-[#10B981]/40 bg-[#10B981]/10 text-white'
                         : 'border border-white/10 bg-white/[0.04] text-zinc-200'
                     }`}
                   >
                     {turn.toolUsed && (
-                      <p className="font-mono text-[11px] text-[#00A3FF]">Skill triggered: {turn.toolUsed}</p>
+                      <p className="font-mono text-[11px] text-[#38BDF8]">Skill triggered: {turn.toolUsed}</p>
                     )}
 
                     <MarkdownRenderer content={turn.content} className="text-zinc-100" />
@@ -338,7 +338,7 @@ export default function BotPlayground({
                         href={turn.mediaUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 font-mono text-xs text-[#00FF88] hover:underline"
+                        className="inline-flex items-center gap-1.5 font-mono text-xs text-[#34D399] hover:underline"
                       >
                         <ExternalLink className="h-3.5 w-3.5" /> Open extracted media link
                       </a>
@@ -346,7 +346,7 @@ export default function BotPlayground({
 
                     {turn.retrievedSources && turn.retrievedSources.length > 0 && (
                       <div className="border-t border-white/10 pt-2 text-[11px] text-zinc-400">
-                        <span className="font-semibold text-[#00FF88]">Cited Sources: </span>
+                        <span className="font-semibold text-[#34D399]">Cited Sources: </span>
                         {turn.retrievedSources
                           .map(
                             (s) =>
@@ -369,7 +369,7 @@ export default function BotPlayground({
               ))
             )}
             {sending && (
-              <div className="flex items-center gap-2 text-xs text-[#00FF88]">
+              <div className="flex items-center gap-2 text-xs text-[#34D399]">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" /> Generating reply...
               </div>
             )}
@@ -378,7 +378,7 @@ export default function BotPlayground({
           {chatError && <p className="text-xs text-red-400">{chatError}</p>}
 
           {attachment && (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-[#00A3FF]/35 bg-[#00A3FF]/10 px-3 py-2 text-xs text-[#00A3FF]">
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-[#38BDF8]/35 bg-[#38BDF8]/10 px-3 py-2 text-xs text-[#38BDF8]">
               <span className="truncate font-mono">
                 Attached: {attachment.fileName} ({attachment.textExcerpt.length} chars)
               </span>
@@ -396,7 +396,7 @@ export default function BotPlayground({
             className="flex gap-2"
           >
             <label
-              className="flex min-h-[44px] cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-black/50 px-3 text-zinc-300 hover:border-[#00FF88] hover:text-[#00FF88]"
+              className="flex min-h-[44px] cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-[#0D121A]/85 px-3 text-zinc-300 hover:border-[#10B981] hover:text-[#34D399]"
               title="Attach text/markdown/JSON excerpt to test document understanding"
             >
               <Paperclip className="h-4 w-4" />
@@ -426,7 +426,7 @@ export default function BotPlayground({
             <button
               type="submit"
               disabled={sending || !input.trim()}
-              className="neon-glow-btn inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-[#00FF88] px-5 py-2 text-sm font-semibold text-black disabled:opacity-45"
+              className="neon-glow-btn inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-[#10B981] px-5 py-2 text-sm font-semibold text-[#04120B] disabled:opacity-45"
             >
               <Send className="h-4 w-4" />
               <span>Send</span>
@@ -477,7 +477,7 @@ export default function BotPlayground({
               <button
                 type="submit"
                 disabled={comparing || !comparePrompt.trim()}
-                className="neon-glow-btn inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[#00FF88] px-5 py-2.5 text-sm font-semibold text-black disabled:opacity-45"
+                className="neon-glow-btn inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[#10B981] px-5 py-2.5 text-sm font-semibold text-[#04120B] disabled:opacity-45"
               >
                 {comparing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Columns2 className="h-4 w-4" />}
                 <span>{comparing ? 'Comparing...' : 'Compare A vs B'}</span>
@@ -486,7 +486,7 @@ export default function BotPlayground({
           </form>
 
           {compareError && <p className="text-xs text-red-400">{compareError}</p>}
-          {appliedCompareMsg && <p className="text-xs text-[#00FF88]">{appliedCompareMsg}</p>}
+          {appliedCompareMsg && <p className="text-xs text-[#34D399]">{appliedCompareMsg}</p>}
 
           {compareResult && (
             <div className="grid gap-4 md:grid-cols-2">
@@ -497,11 +497,11 @@ export default function BotPlayground({
                 return (
                   <div
                     key={side}
-                    className="flex flex-col justify-between space-y-3 rounded-xl border border-white/10 bg-black/60 p-4 text-xs"
+                    className="flex flex-col justify-between space-y-3 rounded-xl border border-white/10 bg-[#0D121A]/85 p-4 text-xs"
                   >
                     <div className="space-y-2.5">
                       <div className="flex items-center justify-between border-b border-white/10 pb-2">
-                        <span className="font-semibold text-[#00FF88]">
+                        <span className="font-semibold text-[#34D399]">
                           Version {side.toUpperCase()}: {res.label}
                         </span>
                         <span className="font-mono text-[11px] text-zinc-500">{res.model}</span>
@@ -521,7 +521,7 @@ export default function BotPlayground({
                           });
                           setAppliedCompareMsg(`Applied "${opt.label}" to your active assistant.`);
                         }}
-                        className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#00FF88]/40 bg-[#00FF88]/10 px-4 py-2 font-semibold text-[#00FF88] hover:bg-[#00FF88] hover:text-black"
+                        className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#10B981]/40 bg-[#10B981]/10 px-4 py-2 font-semibold text-[#34D399] hover:bg-[#10B981] hover:text-[#04120B]"
                       >
                         <Check className="h-3.5 w-3.5" /> Use Version {side.toUpperCase()}
                       </button>

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import express, { Request, Response, NextFunction } from 'express';
 import QRCode from 'qrcode';
 import { z } from 'zod';
@@ -6,11 +7,13 @@ import {
   cleanEnv,
   hashPassword,
   safeDecryptSecret,
+  sha256Hex,
   verifyPassword,
 } from './lib/crypto.js';
 import {
   getSessionUser,
   issueSession,
+  refreshSessionIfPresent,
   requireAdminUser,
   requireAuthUser,
   revokeSession,
@@ -99,22 +102,25 @@ function verifyMutationHeader(req: Request, res: Response, next: NextFunction) {
   const hasBearer = Boolean(req.headers.authorization?.startsWith('Bearer '));
   const reqWith = String(req.headers['x-requested-with'] || '').trim().toLowerCase();
   const hasCustomHeader = reqWith === 'ultimatebot';
+  const secFetchSite = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
   const origin = req.headers.origin;
   const referer = req.headers.referer;
-  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '')
-    .split(',')[0]
-    .trim()
-    .toLowerCase();
+  const hostCandidates = [
+    ...String(req.headers['x-forwarded-host'] || '').split(','),
+    ...String(req.headers.host || '').split(','),
+  ]
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean);
 
-  if (hasBearer || hasCustomHeader) {
+  if (hasBearer || hasCustomHeader || secFetchSite === 'same-origin') {
     next();
     return;
   }
   for (const candidate of [origin, referer]) {
-    if (candidate && host) {
+    if (candidate && hostCandidates.length > 0) {
       try {
         const candidateHost = new URL(candidate).host.toLowerCase();
-        if (candidateHost === host) {
+        if (hostCandidates.includes(candidateHost)) {
           next();
           return;
         }
@@ -396,7 +402,10 @@ export async function createApp() {
       res.status(401).json({ authenticated: false, user: null });
       return;
     }
-    res.json({ authenticated: true, user: sanitizeUser(user) });
+    await refreshSessionIfPresent(req, res);
+    const grace = await store.getSystemSetting<{ expiresAt?: number }>(`pw_grace:${user.id}`);
+    const mustSetPassword = Boolean(grace?.expiresAt && grace.expiresAt > Date.now());
+    res.json({ authenticated: true, user: sanitizeUser(user), mustSetPassword });
   });
 
   app.get('/api/auth/session', async (req, res) => {
@@ -405,7 +414,418 @@ export async function createApp() {
       res.json({ authenticated: false, user: null });
       return;
     }
-    res.json({ authenticated: true, user: sanitizeUser(user) });
+    await refreshSessionIfPresent(req, res);
+    const grace = await store.getSystemSetting<{ expiresAt?: number }>(`pw_grace:${user.id}`);
+    const mustSetPassword = Boolean(grace?.expiresAt && grace.expiresAt > Date.now());
+    res.json({ authenticated: true, user: sanitizeUser(user), mustSetPassword });
+  });
+
+  // === Forgot Password & Relink via Last Connected WhatsApp Device ===
+  interface RecoveryChallenge {
+    userId: string;
+    sessionId: string;
+    expectedPhone: string;
+    codeHash: string;
+    attempts: number;
+    startedAt: number;
+    expiresAt: number;
+  }
+
+  function maskPhone(digits: string): string {
+    if (digits.length <= 5) return `+${digits}`;
+    return `+${digits.slice(0, 5)}••••${digits.slice(-3)}`;
+  }
+
+  function extractConnPhones(conn: { phoneNumber: string | null; metadata: Record<string, unknown> }, fallbackUserPhone: string | null): string[] {
+    const set = new Set<string>();
+    if (conn.phoneNumber) {
+      const p = normalizeLoginPhone(conn.phoneNumber);
+      if (p) set.add(p);
+    }
+    const jid = typeof conn.metadata?.accountJid === 'string' ? conn.metadata.accountJid : '';
+    if (jid) {
+      const jidPhone = normalizeLoginPhone(jid.split(':')[0].split('@')[0]);
+      if (jidPhone) set.add(jidPhone);
+    }
+    if (fallbackUserPhone) {
+      const uPhone = normalizeLoginPhone(fallbackUserPhone);
+      if (uPhone) set.add(uPhone);
+    }
+    return Array.from(set);
+  }
+
+  const forgotStartSchema = z.object({
+    identifier: z.string().trim().min(3).max(120),
+    lastWhatsAppNumber: z.string().trim().min(7).max(24),
+    mode: z.enum(['auto', 'relink', 'code']).optional(),
+  });
+
+  app.post('/api/auth/forgot-password/start', rateLimit('forgot-start', 12, 60_000), async (req, res) => {
+    try {
+      const parsed = forgotStartSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Enter your account phone/email and last connected WhatsApp number.' });
+        return;
+      }
+
+      const user = await store.findUserByIdentifier(parsed.data.identifier);
+      if (!user || user.status !== 'active') {
+        res.status(404).json({ error: 'No active account found matching that phone number or email.' });
+        return;
+      }
+
+      const conn = await store.getOrCreateBotConnection(user.id);
+      const knownPhones = extractConnPhones(conn, user.phone);
+      const providedPhone = normalizeLoginPhone(parsed.data.lastWhatsAppNumber);
+      if (!providedPhone || providedPhone.length < 9 || !knownPhones.includes(providedPhone)) {
+        res.status(403).json({
+          error: 'That number does not match the last connected WhatsApp device on this account.',
+        });
+        return;
+      }
+
+      const expectedPhone = providedPhone;
+      const recoveryToken = crypto.randomBytes(24).toString('hex');
+      const code = String(crypto.randomInt(100000, 999999));
+      const challenge: RecoveryChallenge = {
+        userId: user.id,
+        sessionId: conn.sessionId,
+        expectedPhone,
+        codeHash: sha256Hex(code),
+        attempts: 0,
+        startedAt: Date.now(),
+        expiresAt: Date.now() + 15 * 60_000,
+      };
+      const storageKey = `pw_recovery:${sha256Hex(recoveryToken)}`;
+      await store.setSystemSetting(storageKey, challenge as unknown as Record<string, unknown>);
+
+      const workerReady = await isWorkerConfigured();
+      const preferredMode = parsed.data.mode || 'auto';
+
+      // Path A: Bot is connected and code delivery requested -> send 6-digit OTP to WhatsApp
+      if (preferredMode !== 'relink' && conn.status === 'connected' && workerReady) {
+        try {
+          await callWorker('/internal/whatsapp/send', {
+            userId: user.id,
+            sessionId: conn.sessionId,
+            to: `${expectedPhone}@s.whatsapp.net`,
+            text: `Ultimate Bot Password Recovery Code: *${code}*\n\nEnter this code on the sign-in screen to open Settings and change your password. Expires in 15 minutes.`,
+            waMessageId: `pwrec_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+          });
+          res.json({
+            ok: true,
+            recoveryToken,
+            method: 'whatsapp_code',
+            maskedPhone: maskPhone(expectedPhone),
+            canRelink: true,
+          });
+          return;
+        } catch {
+          // Fall through cleanly to Relink via Last Connected Device
+        }
+      }
+
+      // Path B: Relink via Last Connected WhatsApp Device Number
+      if (!workerReady) {
+        res.status(503).json({
+          error: 'WhatsApp recovery worker is temporarily unavailable. Try again shortly or contact +254 746 100 508.',
+        });
+        return;
+      }
+
+      await store.updateBotConnection(user.id, {
+        status: 'initializing',
+        connectionMethod: 'pairing_code',
+        phoneNumber: expectedPhone,
+        pairingCode: null,
+        pairingCodeExpiresAt: null,
+        qrCode: null,
+        qrExpiresAt: null,
+        lastError: null,
+      });
+
+      const workerRes = await callWorker<{ pairingCode?: string; qr?: string }>('/internal/whatsapp/connect', {
+        userId: user.id,
+        sessionId: conn.sessionId,
+        method: 'pairing_code',
+        phoneNumber: expectedPhone,
+        freshAuth: true,
+      });
+
+      const latest = await store.getOrCreateBotConnection(user.id);
+      const qrRaw = workerRes.qr || latest.qrCode;
+      const qrDataUrl = qrRaw ? await QRCode.toDataURL(qrRaw, { width: 280, margin: 2 }) : null;
+
+      res.json({
+        ok: true,
+        recoveryToken,
+        method: 'relink',
+        maskedPhone: maskPhone(expectedPhone),
+        pairingCode: workerRes.pairingCode ?? latest.pairingCode ?? null,
+        pairingCodeExpiresAt: latest.pairingCodeExpiresAt ?? null,
+        qrDataUrl,
+        qrExpiresAt: latest.qrExpiresAt ?? null,
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Unable to start password recovery' });
+    }
+  });
+
+  app.post('/api/auth/forgot-password/relink-method', rateLimit('forgot-relink', 15, 60_000), async (req, res) => {
+    try {
+      const schema = z.object({
+        recoveryToken: z.string().trim().min(16).max(128),
+        method: z.enum(['pairing_code', 'qr']),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Invalid relink request.' });
+        return;
+      }
+
+      const storageKey = `pw_recovery:${sha256Hex(parsed.data.recoveryToken)}`;
+      const challenge = await store.getSystemSetting<RecoveryChallenge>(storageKey);
+      if (!challenge || challenge.expiresAt <= Date.now()) {
+        res.status(400).json({ error: 'Recovery session expired. Start forgot password again.' });
+        return;
+      }
+      if (!(await isWorkerConfigured())) {
+        res.status(503).json({ error: 'WhatsApp worker is temporarily unavailable.' });
+        return;
+      }
+
+      await store.updateBotConnection(challenge.userId, {
+        status: 'initializing',
+        connectionMethod: parsed.data.method,
+        phoneNumber: challenge.expectedPhone,
+        pairingCode: null,
+        pairingCodeExpiresAt: null,
+        qrCode: null,
+        qrExpiresAt: null,
+        lastError: null,
+      });
+
+      const workerRes = await callWorker<{ pairingCode?: string; qr?: string }>('/internal/whatsapp/connect', {
+        userId: challenge.userId,
+        sessionId: challenge.sessionId,
+        method: parsed.data.method,
+        phoneNumber: parsed.data.method === 'pairing_code' ? challenge.expectedPhone : undefined,
+        freshAuth: true,
+      });
+
+      const latest = await store.getOrCreateBotConnection(challenge.userId);
+      const qrRaw = workerRes.qr || latest.qrCode;
+      const qrDataUrl = qrRaw ? await QRCode.toDataURL(qrRaw, { width: 280, margin: 2 }) : null;
+
+      res.json({
+        ok: true,
+        status: latest.status,
+        pairingCode: workerRes.pairingCode ?? latest.pairingCode ?? null,
+        pairingCodeExpiresAt: latest.pairingCodeExpiresAt ?? null,
+        qrDataUrl,
+        qrExpiresAt: latest.qrExpiresAt ?? null,
+      });
+    } catch (err) {
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Unable to switch relink method' });
+    }
+  });
+
+  app.post('/api/auth/forgot-password/relink-status', async (req, res) => {
+    try {
+      const schema = z.object({ recoveryToken: z.string().trim().min(16).max(128) });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Missing recovery token.' });
+        return;
+      }
+
+      const storageKey = `pw_recovery:${sha256Hex(parsed.data.recoveryToken)}`;
+      const challenge = await store.getSystemSetting<RecoveryChallenge>(storageKey);
+      if (!challenge || challenge.expiresAt <= Date.now()) {
+        res.status(400).json({ error: 'Recovery session expired. Start forgot password again.' });
+        return;
+      }
+
+      const conn = await store.getOrCreateBotConnection(challenge.userId);
+      const lastConnMs = conn.lastConnectedAt ? new Date(conn.lastConnectedAt).getTime() : 0;
+      const connectedAfterStart = conn.status === 'connected' && lastConnMs >= challenge.startedAt - 10_000;
+
+      if (connectedAfterStart) {
+        const jid = typeof conn.metadata?.accountJid === 'string' ? conn.metadata.accountJid : '';
+        const linkedPhone = jid
+          ? normalizeLoginPhone(jid.split(':')[0].split('@')[0])
+          : conn.phoneNumber
+            ? normalizeLoginPhone(conn.phoneNumber)
+            : '';
+
+        if (linkedPhone && linkedPhone !== challenge.expectedPhone) {
+          res.status(403).json({
+            verified: false,
+            error: 'The WhatsApp number linked did not match your last connected device number.',
+          });
+          return;
+        }
+
+        const user = await store.findUserById(challenge.userId);
+        if (!user || user.status !== 'active') {
+          res.status(403).json({ verified: false, error: 'Account is unavailable.' });
+          return;
+        }
+
+        await store.deleteSystemSetting(storageKey);
+        await store.setSystemSetting(`pw_grace:${user.id}`, {
+          expiresAt: Date.now() + 30 * 60_000,
+        });
+        const token = await issueSession(res, user.id);
+        await store.logAudit({
+          actorUserId: user.id,
+          action: 'auth.relink_recovery_verified',
+          targetType: 'user',
+          targetId: user.id,
+        });
+
+        res.json({
+          ok: true,
+          verified: true,
+          status: 'connected',
+          token,
+          user: sanitizeUser(user),
+          mustSetPassword: true,
+          redirectTo: 'settings',
+        });
+        return;
+      }
+
+      const qrExpired = Boolean(conn.qrExpiresAt && new Date(conn.qrExpiresAt).getTime() <= Date.now());
+      const qrDataUrl =
+        conn.qrCode && !qrExpired ? await QRCode.toDataURL(conn.qrCode, { width: 280, margin: 2 }) : null;
+
+      res.json({
+        ok: true,
+        verified: false,
+        status: conn.status,
+        pairingCode: conn.pairingCode,
+        pairingCodeExpiresAt: conn.pairingCodeExpiresAt,
+        qrDataUrl,
+        qrExpiresAt: conn.qrExpiresAt,
+        lastError: conn.lastError,
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Unable to check relink status' });
+    }
+  });
+
+  app.post('/api/auth/forgot-password/verify-code', rateLimit('forgot-verify', 15, 60_000), async (req, res) => {
+    try {
+      const schema = z.object({
+        recoveryToken: z.string().trim().min(16).max(128),
+        code: z.string().trim().min(4).max(12),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Enter the 6-digit recovery code sent to your WhatsApp.' });
+        return;
+      }
+
+      const storageKey = `pw_recovery:${sha256Hex(parsed.data.recoveryToken)}`;
+      const challenge = await store.getSystemSetting<RecoveryChallenge>(storageKey);
+      if (!challenge || challenge.expiresAt <= Date.now()) {
+        res.status(400).json({ error: 'Recovery code expired. Start forgot password again.' });
+        return;
+      }
+      if (challenge.attempts >= 5) {
+        await store.deleteSystemSetting(storageKey);
+        res.status(429).json({ error: 'Too many invalid attempts. Request a new recovery code or relink device.' });
+        return;
+      }
+
+      if (sha256Hex(parsed.data.code.trim()) !== challenge.codeHash) {
+        await store.setSystemSetting(storageKey, {
+          ...challenge,
+          attempts: challenge.attempts + 1,
+        } as unknown as Record<string, unknown>);
+        res.status(401).json({ error: 'Invalid verification code. Check your WhatsApp message and try again.' });
+        return;
+      }
+
+      const user = await store.findUserById(challenge.userId);
+      if (!user || user.status !== 'active') {
+        res.status(403).json({ error: 'Account is unavailable.' });
+        return;
+      }
+
+      await store.deleteSystemSetting(storageKey);
+      await store.setSystemSetting(`pw_grace:${user.id}`, {
+        expiresAt: Date.now() + 30 * 60_000,
+      });
+      const token = await issueSession(res, user.id);
+      await store.logAudit({
+        actorUserId: user.id,
+        action: 'auth.recovery_code_verified',
+        targetType: 'user',
+        targetId: user.id,
+      });
+
+      res.json({
+        ok: true,
+        authenticated: true,
+        token,
+        user: sanitizeUser(user),
+        mustSetPassword: true,
+        redirectTo: 'settings',
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Verification failed' });
+    }
+  });
+
+  app.post('/api/auth/change-password', rateLimit('change-pw', 20, 60_000), async (req, res) => {
+    try {
+      const user = await requireAuthUser(req, res);
+      if (!user) return;
+      const schema = z.object({
+        currentPassword: z.string().max(256).optional(),
+        newPassword: z.string().min(6).max(128),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'New password must be at least 6 characters long.' });
+        return;
+      }
+
+      const graceKey = `pw_grace:${user.id}`;
+      const grace = await store.getSystemSetting<{ expiresAt?: number }>(graceKey);
+      const hasRecoveryGrace = Boolean(grace?.expiresAt && grace.expiresAt > Date.now());
+
+      if (!hasRecoveryGrace) {
+        if (!parsed.data.currentPassword) {
+          res.status(400).json({ error: 'Enter your current password to confirm the change.' });
+          return;
+        }
+        if (!verifyPassword(parsed.data.currentPassword, user.passwordHash)) {
+          res.status(401).json({ error: 'Current password is incorrect.' });
+          return;
+        }
+      }
+
+      await store.updateUserPassword(user.id, hashPassword(parsed.data.newPassword));
+      if (hasRecoveryGrace) {
+        await store.deleteSystemSetting(graceKey);
+      }
+      await store.logAudit({
+        actorUserId: user.id,
+        action: 'auth.password_changed',
+        targetType: 'user',
+        targetId: user.id,
+      });
+
+      res.json({
+        ok: true,
+        message: 'Password updated! Your session remains active for 25 days.',
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Unable to update password' });
+    }
   });
 
   // === WhatsApp Device Linking ===
@@ -1399,7 +1819,12 @@ export async function createApp() {
       });
       res.json({
         ...data,
-        connection: { status: conn.status },
+        connection: {
+          status: conn.status,
+          phoneNumber: conn.phoneNumber || null,
+          lastConnectedAt: conn.lastConnectedAt || null,
+          lastActivityAt: conn.lastActivityAt || null,
+        },
         personality: {
           ...data.personality,
           personalityStudio: studio,

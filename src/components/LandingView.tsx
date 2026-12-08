@@ -153,68 +153,68 @@ export default function LandingView({ isAuthenticated, isAdmin, onNavigate }: La
   }
 
   return (
-    <div id="hero-top" className="relative min-h-screen overflow-x-clip bg-[#000000] pb-20 text-zinc-100 lg:pb-0">
-      {/* 3D Bot Hero Backdrop (Inspired by Our Ultimate Bot Logo) */}
+    <div id="hero-top" className="relative min-h-screen overflow-x-clip bg-[#080B10] pb-24 text-[#F1F5F9] lg:pb-0">
+      {/* 3D Bot Hero Backdrop */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-[760px] overflow-hidden"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[640px] overflow-hidden sm:h-[740px]"
       >
         <img
           src={bot3dBackdrop}
           alt=""
-          className="h-full w-full object-cover object-center opacity-35 mix-blend-screen sm:opacity-40"
+          className="h-full w-full object-cover object-center opacity-25 mix-blend-screen sm:opacity-30"
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/45 to-[#000000]" />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#000000] via-transparent to-[#000000]/80" />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#080B10]/60 via-[#080B10]/55 to-[#080B10]" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#080B10] via-transparent to-[#080B10]/80" />
       </div>
 
-      {/* Ambient Neon Glow */}
+      {/* Subtle Ambient Glow */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-56 left-1/2 h-[540px] w-[860px] -translate-x-1/2 rounded-full bg-[#00FF88]/12 blur-[150px]"
+        className="pointer-events-none absolute -top-52 left-1/2 h-[480px] w-[780px] -translate-x-1/2 rounded-full bg-emerald-500/10 blur-[150px]"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute top-[540px] -right-48 h-[400px] w-[480px] rounded-full bg-[#00A3FF]/10 blur-[140px]"
+        className="pointer-events-none absolute top-[500px] -right-48 h-[360px] w-[420px] rounded-full bg-sky-400/10 blur-[140px]"
       />
 
       {/* Sticky Glass Three-Zone Top Bar */}
       <header className="glass-panel pt-safe sticky top-0 z-30 border-x-0 border-t-0">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6 sm:py-3.5">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3.5 py-2.5 sm:gap-3 sm:px-6 sm:py-3">
           <button
             type="button"
             onClick={() => onNavigate('landing')}
-            className="flex min-w-0 shrink-0 items-center gap-2.5 text-left whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[#00FF88]"
+            className="flex min-w-0 shrink-0 items-center gap-2 text-left whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[#10B981]"
           >
             <img
               src="/icon.svg"
               alt="Ultimate Bot"
-              className="h-9 w-9 rounded-xl shadow-[0_0_20px_rgba(0,255,136,0.28)]"
+              className="h-8 w-8 rounded-xl shadow-[0_4px_16px_rgba(16,185,129,0.25)] sm:h-9 sm:w-9"
             />
-            <span className="font-display text-base font-semibold tracking-tight text-white sm:text-lg">
+            <span className="font-display text-sm font-semibold tracking-tight text-white sm:text-lg">
               Ultimate Bot
             </span>
           </button>
 
-          <nav className="hidden items-center gap-6 text-sm font-medium text-zinc-300 lg:flex">
-            <a href="#how-to-start" className="shrink-0 whitespace-nowrap transition-colors hover:text-[#00FF88]">
+          <nav className="hidden items-center gap-6 text-sm font-medium text-[#CBD5E1] lg:flex">
+            <a href="#how-to-start" className="shrink-0 whitespace-nowrap transition-colors hover:text-[#34D399]">
               How It Works
             </a>
-            <a href="#skills" className="shrink-0 whitespace-nowrap transition-colors hover:text-[#00FF88]">
+            <a href="#skills" className="shrink-0 whitespace-nowrap transition-colors hover:text-[#34D399]">
               Features
             </a>
-            <a href="#training" className="shrink-0 whitespace-nowrap transition-colors hover:text-[#00FF88]">
+            <a href="#training" className="shrink-0 whitespace-nowrap transition-colors hover:text-[#34D399]">
               Docs &amp; Training
             </a>
-            <a href="#personas" className="shrink-0 whitespace-nowrap transition-colors hover:text-[#00FF88]">
+            <a href="#personas" className="shrink-0 whitespace-nowrap transition-colors hover:text-[#34D399]">
               Styles
             </a>
-            <a href="#plans" className="shrink-0 whitespace-nowrap transition-colors hover:text-[#00FF88]">
+            <a href="#plans" className="shrink-0 whitespace-nowrap transition-colors hover:text-[#34D399]">
               Pricing
             </a>
           </nav>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <div className="sm:hidden">
               <TextSizeControl compact />
             </div>
@@ -227,7 +227,7 @@ export default function LandingView({ isAuthenticated, isAdmin, onNavigate }: La
               <button
                 type="button"
                 onClick={() => onNavigate(isAdmin ? 'admin' : 'dashboard')}
-                className="neon-glow-btn shrink-0 whitespace-nowrap rounded-lg bg-[#00FF88] px-4 py-2 text-xs font-semibold text-black transition-opacity hover:opacity-90 sm:text-sm"
+                className="neon-glow-btn shrink-0 whitespace-nowrap rounded-lg bg-[#10B981] px-3.5 py-2 text-xs font-semibold text-[#04120B] transition-colors hover:bg-[#34D399] sm:px-4 sm:text-sm"
               >
                 Open Studio
               </button>
@@ -236,14 +236,14 @@ export default function LandingView({ isAuthenticated, isAdmin, onNavigate }: La
                 <button
                   type="button"
                   onClick={() => onNavigate('login')}
-                  className="hidden shrink-0 whitespace-nowrap rounded-lg border border-white/15 bg-white/[0.03] px-3.5 py-2 text-xs font-medium text-zinc-200 transition-colors hover:border-[#00FF88]/50 sm:inline-flex"
+                  className="shrink-0 whitespace-nowrap rounded-lg border border-slate-400/20 bg-[#10151D] px-3 py-2 text-xs font-medium text-[#E2E8F0] transition-colors hover:border-emerald-500/50 sm:px-3.5"
                 >
                   Sign In
                 </button>
                 <button
                   type="button"
                   onClick={() => onNavigate('register')}
-                  className="neon-glow-btn shrink-0 whitespace-nowrap rounded-lg bg-[#00FF88] px-4 py-2 text-xs font-semibold text-black transition-opacity hover:opacity-90 sm:text-sm"
+                  className="neon-glow-btn shrink-0 whitespace-nowrap rounded-lg bg-[#10B981] px-3.5 py-2 text-xs font-semibold text-[#04120B] transition-colors hover:bg-[#34D399] sm:px-4 sm:text-sm"
                 >
                   Get Started
                 </button>
@@ -253,33 +253,33 @@ export default function LandingView({ isAuthenticated, isAdmin, onNavigate }: La
         </div>
       </header>
 
-      <main className="relative z-10 mx-auto max-w-6xl px-5 sm:px-6">
-        {/* Neon Intro Hero */}
-        <section className="grid gap-10 border-b border-white/10 py-14 sm:py-16 lg:grid-cols-12 lg:items-stretch">
+      <main className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6">
+        {/* Intro Hero */}
+        <section className="grid gap-8 border-b border-slate-400/15 py-9 sm:py-14 lg:grid-cols-12 lg:items-stretch lg:gap-10">
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-            className="flex flex-col justify-between space-y-6 lg:col-span-7"
+            className="flex flex-col justify-between space-y-5 sm:space-y-6 lg:col-span-7"
           >
-            <div className="space-y-5">
-              <p className="font-mono text-xs font-semibold tracking-wider uppercase text-[#00FF88]">
+            <div className="space-y-4">
+              <p className="font-mono text-[11px] font-semibold tracking-wider uppercase text-[#34D399] sm:text-xs">
                 Free Plan on Signup · 24/7 Cloud Bot · Phone &amp; QR Pairing
               </p>
-              <h1 className="max-w-2xl text-balance font-display text-4xl font-semibold tracking-tight text-white sm:text-5xl">
+              <h1 className="max-w-2xl text-balance font-display text-3xl font-semibold tracking-tight text-white sm:text-5xl">
                 WhatsApp Replies That Sound Like You
               </h1>
-              <p className="max-w-xl text-base sm:text-lg leading-relaxed text-zinc-300">
+              <p className="max-w-xl text-sm leading-relaxed text-[#CBD5E1] sm:text-lg">
                 Link your WhatsApp number once and stay connected 24/7—even when your phone or browser goes offline.
                 Upload catalogs, PDFs, or code, shape your bot&apos;s personality, and reply automatically round the clock.
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3.5 pt-2">
+            <div className="flex flex-wrap items-center gap-3 pt-1">
               <button
                 type="button"
                 onClick={() => onNavigate(isAuthenticated ? (isAdmin ? 'admin' : 'dashboard') : 'register')}
-                className="neon-glow-btn inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-[#00FF88] px-6 py-3.5 text-sm font-semibold text-black transition-opacity hover:opacity-90"
+                className="neon-glow-btn inline-flex min-h-[46px] items-center gap-2 whitespace-nowrap rounded-xl bg-[#10B981] px-5 py-3 text-sm font-semibold text-[#04120B] transition-colors hover:bg-[#34D399] sm:px-6"
               >
                 {isAuthenticated ? 'Go to My Bot' : 'Create Free Account'}
                 <ArrowRight className="h-4 w-4" />
@@ -287,7 +287,7 @@ export default function LandingView({ isAuthenticated, isAdmin, onNavigate }: La
               <button
                 type="button"
                 onClick={() => onNavigate('login')}
-                className="glass-card whitespace-nowrap rounded-xl px-5 py-3.5 text-sm font-medium text-zinc-200 transition-colors hover:border-[#00FF88]/50"
+                className="glass-card min-h-[46px] whitespace-nowrap rounded-xl px-5 py-3 text-sm font-medium text-[#E2E8F0] transition-colors hover:border-emerald-500/50"
               >
                 Sign In With Phone
               </button>
@@ -295,54 +295,54 @@ export default function LandingView({ isAuthenticated, isAdmin, onNavigate }: La
             </div>
           </motion.div>
 
-          {/* Right Showcase Card with Hero Artwork + Quick Start Checklist */}
+          {/* Right Showcase Card */}
           <motion.div
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.4, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
             className="neon-glow-card flex flex-col justify-between overflow-hidden rounded-2xl lg:col-span-5"
           >
-            <div className="relative h-44 w-full overflow-hidden border-b border-white/10">
+            <div className="relative h-40 w-full overflow-hidden border-b border-slate-400/15 sm:h-44">
               <img
                 src={heroBotShowcase}
                 alt="Ultimate Bot WhatsApp Automation Visual"
                 className="h-full w-full object-cover object-center opacity-85"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-black via-black/45 to-transparent" />
-              <div className="absolute inset-x-5 bottom-3.5 flex items-center justify-between">
+              <div className="absolute inset-0 bg-gradient-to-t from-[#0B0F16] via-[#0B0F16]/45 to-transparent" />
+              <div className="absolute inset-x-4 bottom-3 flex items-center justify-between sm:inset-x-5">
                 <div>
-                  <p className="text-[11px] font-semibold text-[#00FF88]">Quick Start Checklist</p>
-                  <p className="font-display text-lg font-semibold text-white">Go Live in 4 Steps</p>
+                  <p className="text-[11px] font-semibold text-[#34D399]">Quick Start Checklist</p>
+                  <p className="font-display text-base font-semibold text-white sm:text-lg">Go Live in 4 Steps</p>
                 </div>
                 <img
                   src="/icon.svg"
                   alt="Ultimate Bot Emblem"
-                  className="h-10 w-10 rounded-xl shadow-[0_0_24px_rgba(0,255,136,0.35)]"
+                  className="h-9 w-9 rounded-xl shadow-[0_4px_16px_rgba(16,185,129,0.28)] sm:h-10 sm:w-10"
                 />
               </div>
             </div>
 
-            <div className="flex flex-1 flex-col justify-between p-6">
-              <ol className="space-y-3.5 text-sm text-zinc-300">
-                <li className="flex items-start gap-3">
-                  <span className="font-mono text-xs font-semibold text-[#00FF88]">01</span>
+            <div className="flex flex-1 flex-col justify-between p-4 sm:p-6">
+              <ol className="space-y-3 text-xs text-[#CBD5E1] sm:text-sm">
+                <li className="flex items-start gap-2.5">
+                  <span className="font-mono text-xs font-semibold text-[#34D399]">01</span>
                   <span>Sign up using only your mobile number and a password—no email needed.</span>
                 </li>
-                <li className="flex items-start gap-3">
-                  <span className="font-mono text-xs font-semibold text-[#00FF88]">02</span>
+                <li className="flex items-start gap-2.5">
+                  <span className="font-mono text-xs font-semibold text-[#34D399]">02</span>
                   <span>Tap Get Pairing Code (or scan QR) inside WhatsApp → Linked Devices.</span>
                 </li>
-                <li className="flex items-start gap-3">
-                  <span className="font-mono text-xs font-semibold text-[#00FF88]">03</span>
+                <li className="flex items-start gap-2.5">
+                  <span className="font-mono text-xs font-semibold text-[#34D399]">03</span>
                   <span>Upload PDFs, source code, or notes and choose your bot&apos;s personality &amp; model.</span>
                 </li>
-                <li className="flex items-start gap-3">
-                  <span className="font-mono text-xs font-semibold text-[#00FF88]">04</span>
+                <li className="flex items-start gap-2.5">
+                  <span className="font-mono text-xs font-semibold text-[#34D399]">04</span>
                   <span>Free plan included on signup — pay via M-Pesa anytime to upgrade and get reconnected instantly.</span>
                 </li>
               </ol>
 
-              <div className="mt-5 border-t border-white/10 pt-3.5 text-sm text-zinc-400">
+              <div className="mt-4 border-t border-slate-400/15 pt-3 text-xs text-[#94A3B8]">
                 Always online 24/7 · Phone &amp; QR linking · PDF &amp; Code knowledge · Installable app
               </div>
             </div>
@@ -350,27 +350,27 @@ export default function LandingView({ isAuthenticated, isAdmin, onNavigate }: La
         </section>
 
         {/* How to Start */}
-        <section id="how-to-start" className="grid gap-6 border-b border-white/10 py-14 md:grid-cols-3">
-          <div className="glass-card rounded-2xl p-6">
-            <Smartphone className="h-5 w-5 text-[#00FF88]" />
-            <h2 className="mt-4 text-lg font-semibold text-white">1. Link Once, Stay Online 24/7</h2>
-            <p className="mt-2 text-sm leading-relaxed text-zinc-400">
+        <section id="how-to-start" className="grid gap-4 border-b border-slate-400/15 py-10 sm:gap-6 sm:py-14 md:grid-cols-3">
+          <div className="glass-card rounded-2xl p-4 sm:p-6">
+            <Smartphone className="h-5 w-5 text-[#34D399]" />
+            <h2 className="mt-3 text-base font-semibold text-white sm:mt-4 sm:text-lg">1. Link Once, Stay Online 24/7</h2>
+            <p className="mt-1.5 text-sm leading-relaxed text-[#94A3B8]">
               Scan the QR code or use an 8-character phone code in WhatsApp Linked Devices. Your bot stays connected
               even if your phone or app goes offline.
             </p>
           </div>
-          <div className="glass-card rounded-2xl p-6">
-            <Sparkles className="h-5 w-5 text-[#00FF88]" />
-            <h2 className="mt-4 text-lg font-semibold text-white">2. Train &amp; Shape Personality</h2>
-            <p className="mt-2 text-sm leading-relaxed text-zinc-400">
+          <div className="glass-card rounded-2xl p-4 sm:p-6">
+            <Sparkles className="h-5 w-5 text-[#34D399]" />
+            <h2 className="mt-3 text-base font-semibold text-white sm:mt-4 sm:text-lg">2. Train &amp; Shape Personality</h2>
+            <p className="mt-1.5 text-sm leading-relaxed text-[#94A3B8]">
               Upload your price lists, PDFs, Markdown docs, or code files, pick a witty or executive persona, and test
               live in the sandbox.
             </p>
           </div>
-          <div className="glass-card rounded-2xl p-6">
-            <MessageSquare className="h-5 w-5 text-[#00FF88]" />
-            <h2 className="mt-4 text-lg font-semibold text-white">3. Instant M-Pesa Reconnection</h2>
-            <p className="mt-2 text-sm leading-relaxed text-zinc-400">
+          <div className="glass-card rounded-2xl p-4 sm:p-6">
+            <MessageSquare className="h-5 w-5 text-[#34D399]" />
+            <h2 className="mt-3 text-base font-semibold text-white sm:mt-4 sm:text-lg">3. Instant M-Pesa Reconnection</h2>
+            <p className="mt-1.5 text-sm leading-relaxed text-[#94A3B8]">
               Your Free Plan starts immediately on signup. Need more monthly replies? Pay via M-Pesa — get reconnected
               instantly on your phone.
             </p>
@@ -378,45 +378,45 @@ export default function LandingView({ isAuthenticated, isAdmin, onNavigate }: La
         </section>
 
         {/* Bot Capabilities */}
-        <section id="skills" className="border-b border-white/10 py-14">
+        <section id="skills" className="border-b border-slate-400/15 py-10 sm:py-14">
           <div className="max-w-2xl">
-            <p className="text-xs font-semibold text-[#00FF88]">Everyday Capabilities</p>
-            <h2 className="mt-1 font-display text-2xl font-semibold text-white">
+            <p className="text-xs font-semibold text-[#34D399]">Everyday Capabilities</p>
+            <h2 className="mt-1 font-display text-xl font-semibold text-white sm:text-2xl">
               Search, Summarize Links, Explain Docs &amp; Take Orders on WhatsApp
             </h2>
-            <p className="mt-2 text-sm text-zinc-400">
+            <p className="mt-2 text-sm text-[#94A3B8]">
               Turn any capability on or off whenever you want—replies stay crisp, readable, and easy to follow on mobile.
             </p>
           </div>
 
-          <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="glass-card rounded-2xl p-5">
-              <Globe className="h-5 w-5 text-[#00FF88]" />
+          <div className="mt-6 grid gap-3.5 sm:mt-8 sm:grid-cols-2 sm:gap-5 lg:grid-cols-4">
+            <div className="glass-card rounded-2xl p-4 sm:p-5">
+              <Globe className="h-5 w-5 text-[#34D399]" />
               <h3 className="mt-3 text-sm font-semibold text-white">Live Web Search</h3>
-              <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
-                Type <span className="font-mono text-[#00FF88]">!search</span> or ask for current prices, news, or
+              <p className="mt-1.5 text-xs leading-relaxed text-[#94A3B8]">
+                Type <span className="font-mono text-[#34D399]">!search</span> or ask for current prices, news, or
                 exchange rates to get fast answers with links.
               </p>
             </div>
-            <div className="glass-card rounded-2xl p-5">
-              <Download className="h-5 w-5 text-[#00FF88]" />
+            <div className="glass-card rounded-2xl p-4 sm:p-5">
+              <Download className="h-5 w-5 text-[#34D399]" />
               <h3 className="mt-3 text-sm font-semibold text-white">Link &amp; Media Helper</h3>
-              <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
-                Send <span className="font-mono text-[#00FF88]">!dl &lt;url&gt;</span> or paste any public link to
+              <p className="mt-1.5 text-xs leading-relaxed text-[#94A3B8]">
+                Send <span className="font-mono text-[#34D399]">!dl &lt;url&gt;</span> or paste any public link to
                 summarize pages and pull direct file links.
               </p>
             </div>
-            <div className="glass-card rounded-2xl p-5">
-              <Bot className="h-5 w-5 text-[#00FF88]" />
+            <div className="glass-card rounded-2xl p-4 sm:p-5">
+              <Bot className="h-5 w-5 text-[#34D399]" />
               <h3 className="mt-3 text-sm font-semibold text-white">Natural Reply Styles</h3>
-              <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+              <p className="mt-1.5 text-xs leading-relaxed text-[#94A3B8]">
                 Switch between Sales Closer, Kenyan Shopkeeper, Code Mentor, or match the tone to your music taste.
               </p>
             </div>
-            <div className="glass-card rounded-2xl p-5">
-              <ShieldCheck className="h-5 w-5 text-[#00FF88]" />
+            <div className="glass-card rounded-2xl p-4 sm:p-5">
+              <ShieldCheck className="h-5 w-5 text-[#34D399]" />
               <h3 className="mt-3 text-sm font-semibold text-white">Full Control</h3>
-              <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+              <p className="mt-1.5 text-xs leading-relaxed text-[#94A3B8]">
                 Set reply length, group chat rules, custom greetings, signatures, and pause replies anytime in one tap.
               </p>
             </div>
@@ -424,18 +424,18 @@ export default function LandingView({ isAuthenticated, isAdmin, onNavigate }: La
         </section>
 
         {/* Train With PDFs, Code & Markdown Showcase */}
-        <section id="training" className="border-b border-white/10 py-14">
-          <div className="grid gap-8 lg:grid-cols-12 lg:items-center">
+        <section id="training" className="border-b border-slate-400/15 py-10 sm:py-14">
+          <div className="grid gap-6 lg:grid-cols-12 lg:items-center lg:gap-8">
             <div className="neon-glow-card overflow-hidden rounded-2xl lg:col-span-5">
-              <div className="relative h-64 w-full sm:h-72">
+              <div className="relative h-56 w-full sm:h-72">
                 <img
                   src={aiTrainingCore}
                   alt="AI Knowledge Training with PDFs and Code"
                   className="h-full w-full object-cover object-center"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-black via-black/30 to-transparent" />
-                <div className="absolute inset-x-5 bottom-4 flex items-center justify-between">
-                  <span className="font-mono text-xs font-semibold text-[#00FF88]">
+                <div className="absolute inset-0 bg-gradient-to-t from-[#080B10] via-[#080B10]/30 to-transparent" />
+                <div className="absolute inset-x-4 bottom-3.5 flex items-center justify-between sm:inset-x-5">
+                  <span className="font-mono text-xs font-semibold text-[#34D399]">
                     PDF · CODE · MARKDOWN · NOTES
                   </span>
                   <img src="/icon.svg" alt="" className="h-7 w-7 rounded-lg" />
@@ -443,29 +443,29 @@ export default function LandingView({ isAuthenticated, isAdmin, onNavigate }: La
               </div>
             </div>
 
-            <div className="space-y-5 lg:col-span-7">
-              <p className="text-xs font-semibold text-[#00FF88]">Custom Knowledge Training</p>
-              <h2 className="font-display text-2xl font-semibold text-white sm:text-3xl">
+            <div className="space-y-4 sm:space-y-5 lg:col-span-7">
+              <p className="text-xs font-semibold text-[#34D399]">Custom Knowledge Training</p>
+              <h2 className="font-display text-xl font-semibold text-white sm:text-3xl">
                 Teach Your Bot With PDFs, Source Code &amp; Docs
               </h2>
-              <p className="text-sm leading-relaxed text-zinc-400">
+              <p className="text-sm leading-relaxed text-[#94A3B8]">
                 Drop in product catalogs, FAQ manuals, TypeScript/Python source files, or Markdown guides—your bot
                 automatically searches relevant sections and replies accurately inside WhatsApp and the live Sandbox.
               </p>
 
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-3.5 sm:grid-cols-2 sm:gap-4">
                 <div className="glass-card rounded-xl p-4">
-                  <FileText className="h-4 w-4 text-[#00FF88]" />
+                  <FileText className="h-4 w-4 text-[#34D399]" />
                   <p className="mt-2 text-xs font-semibold text-white">PDF Menus &amp; Manuals</p>
-                  <p className="mt-1 text-xs text-zinc-400">
+                  <p className="mt-1 text-xs text-[#94A3B8]">
                     Upload PDF brochures, rate cards, or policy docs and your bot quotes exact details automatically.
                   </p>
                 </div>
                 <div className="glass-card rounded-xl p-4">
-                  <Code2 className="h-4 w-4 text-[#00A3FF]" />
+                  <Code2 className="h-4 w-4 text-[#38BDF8]" />
                   <p className="mt-2 text-xs font-semibold text-white">Code, JSON &amp; Markdown</p>
-                  <p className="mt-1 text-xs text-zinc-400">
-                    Train on <span className="font-mono text-zinc-200">.ts, .py, .json, .sql, .md</span> files so it
+                  <p className="mt-1 text-xs text-[#94A3B8]">
+                    Train on <span className="font-mono text-[#E2E8F0]">.ts, .py, .json, .sql, .md</span> files so it
                     answers dev questions with formatted code blocks.
                   </p>
                 </div>
@@ -475,18 +475,18 @@ export default function LandingView({ isAuthenticated, isAdmin, onNavigate }: La
         </section>
 
         {/* Interactive Persona & Markdown Preview */}
-        <section id="personas" className="border-b border-white/10 py-14">
-          <div className="grid gap-8 lg:grid-cols-12 lg:items-center">
-            <div className="space-y-4 lg:col-span-5">
-              <p className="text-xs font-semibold text-[#00FF88]">Reply Styles</p>
-              <h2 className="font-display text-2xl font-semibold text-white">
+        <section id="personas" className="border-b border-slate-400/15 py-10 sm:py-14">
+          <div className="grid gap-6 lg:grid-cols-12 lg:items-center lg:gap-8">
+            <div className="space-y-3.5 lg:col-span-5">
+              <p className="text-xs font-semibold text-[#34D399]">Reply Styles</p>
+              <h2 className="font-display text-xl font-semibold text-white sm:text-2xl">
                 Pick a Voice Customers Trust
               </h2>
-              <p className="text-sm text-zinc-400">
+              <p className="text-sm text-[#94A3B8]">
                 Preview sample chats below, or customize your tone, music rhythm, and instructions from your dashboard.
               </p>
 
-              <div className="space-y-2.5 pt-2">
+              <div className="space-y-2 pt-1">
                 {PERSONA_PREVIEWS.map((p) => {
                   const selected = p.id === activePersona.id;
                   return (
@@ -494,46 +494,46 @@ export default function LandingView({ isAuthenticated, isAdmin, onNavigate }: La
                       key={p.id}
                       type="button"
                       onClick={() => setActivePersonaId(p.id)}
-                      className={`w-full rounded-xl p-3.5 text-left transition-all ${
+                      className={`w-full rounded-xl p-3 text-left transition-all sm:p-3.5 ${
                         selected
                           ? 'neon-glow-card'
-                          : 'glass-card hover:border-[#00FF88]/40'
+                          : 'glass-card hover:border-emerald-500/40'
                       }`}
                     >
-                      <p className={`text-sm font-semibold ${selected ? 'text-[#00FF88]' : 'text-white'}`}>
+                      <p className={`text-sm font-semibold ${selected ? 'text-[#34D399]' : 'text-white'}`}>
                         {p.name}
                       </p>
-                      <p className="mt-0.5 text-xs text-zinc-400">{p.tagline}</p>
+                      <p className="mt-0.5 text-xs text-[#94A3B8]">{p.tagline}</p>
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            <div className="neon-glow-card rounded-2xl p-6 lg:col-span-7">
-              <div className="flex items-center justify-between border-b border-white/10 pb-3.5">
+            <div className="neon-glow-card rounded-2xl p-4 sm:p-6 lg:col-span-7">
+              <div className="flex items-center justify-between border-b border-slate-400/15 pb-3">
                 <div className="flex items-center gap-2.5">
                   <img src="/icon.svg" alt="Bot Preview" className="h-8 w-8 rounded-lg" />
                   <div>
                     <p className="text-sm font-semibold text-white">{activePersona.name}</p>
-                    <p className="text-[11px] text-[#00FF88]">Live Chat &amp; Markdown Preview</p>
+                    <p className="text-[11px] text-[#34D399]">Live Chat &amp; Markdown Preview</p>
                   </div>
                 </div>
-                <span className="font-mono text-[11px] text-zinc-400">Auto-Reply On</span>
+                <span className="font-mono text-[11px] text-[#94A3B8]">Auto-Reply On</span>
               </div>
 
-              <div className="mt-5 space-y-4 text-xs sm:text-sm">
+              <div className="mt-4 space-y-3.5 text-xs sm:mt-5 sm:text-sm">
                 <div className="flex justify-end">
-                  <div className="max-w-md rounded-2xl rounded-tr-sm border border-white/10 bg-white/[0.06] px-4 py-3 text-zinc-100">
-                    <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-zinc-400">
+                  <div className="max-w-md rounded-2xl rounded-tr-sm border border-slate-400/15 bg-[#161D28] px-3.5 py-2.5 text-[#F1F5F9] sm:px-4 sm:py-3">
+                    <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-[#94A3B8]">
                       Customer
                     </p>
                     <p>{activePersona.userSample}</p>
                   </div>
                 </div>
                 <div className="flex justify-start">
-                  <div className="max-w-lg rounded-2xl rounded-tl-sm border border-[#00FF88]/30 bg-[#00FF88]/10 px-4 py-3 text-zinc-100">
-                    <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-[#00FF88]">
+                  <div className="max-w-lg rounded-2xl rounded-tl-sm border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-[#F1F5F9] sm:px-4 sm:py-3">
+                    <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-[#34D399]">
                       Ultimate Bot
                     </p>
                     <MarkdownRenderer content={activePersona.botSample} className="text-xs sm:text-[13px]" />
@@ -541,14 +541,14 @@ export default function LandingView({ isAuthenticated, isAdmin, onNavigate }: La
                 </div>
               </div>
 
-              <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
-                <span className="text-xs text-zinc-400">
-                  Customers can also send <span className="font-mono text-zinc-200">!help</span> anytime.
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-400/15 pt-3.5">
+                <span className="text-xs text-[#94A3B8]">
+                  Customers can also send <span className="font-mono text-[#E2E8F0]">!help</span> anytime.
                 </span>
                 <button
                   type="button"
                   onClick={() => onNavigate(isAuthenticated ? (isAdmin ? 'admin' : 'dashboard') : 'register')}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#00FF88] hover:underline"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#34D399] hover:underline"
                 >
                   Customize this persona <ArrowRight className="h-3.5 w-3.5" />
                 </button>
@@ -558,39 +558,39 @@ export default function LandingView({ isAuthenticated, isAdmin, onNavigate }: La
         </section>
 
         {/* Dynamic Pricing */}
-        <section id="plans" className="border-b border-white/10 py-14">
-          <h2 className="font-display text-2xl font-semibold text-white">Flexible Plans — Free Plan Included</h2>
-          <p className="mt-2 text-base text-zinc-400">
+        <section id="plans" className="border-b border-slate-400/15 py-10 sm:py-14">
+          <h2 className="font-display text-xl font-semibold text-white sm:text-2xl">Flexible Plans — Free Plan Included</h2>
+          <p className="mt-1.5 text-sm text-[#94A3B8] sm:text-base">
             Every new account gets the Free Starter plan automatically on signup. Upgrade anytime — pay via M-Pesa and get reconnected instantly.
           </p>
-          <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-6 grid gap-4 sm:mt-8 sm:grid-cols-2 sm:gap-5 lg:grid-cols-4">
             {plans.map((plan) => {
               const isFree = plan.priceKes <= 0;
               const featured = plan.name.toLowerCase().includes('pro');
               return (
                 <div
                   key={plan.id}
-                  className={`flex flex-col justify-between rounded-2xl p-6 ${
+                  className={`flex flex-col justify-between rounded-2xl p-4 sm:p-6 ${
                     featured || isFree ? 'neon-glow-card' : 'glass-card'
                   }`}
                 >
                   <div>
-                    <p className="text-sm text-zinc-400">{plan.description}</p>
-                    <h3 className="mt-1.5 font-display text-xl font-semibold text-white">{plan.name}</h3>
-                    <p className="mt-4 font-mono text-2xl font-semibold tabular-nums text-[#00FF88]">
+                    <p className="text-xs text-[#94A3B8] sm:text-sm">{plan.description}</p>
+                    <h3 className="mt-1.5 font-display text-lg font-semibold text-white sm:text-xl">{plan.name}</h3>
+                    <p className="mt-3 font-mono text-2xl font-semibold tabular-nums text-[#34D399]">
                       {isFree ? 'FREE' : `KES ${plan.priceKes.toLocaleString()}`}{' '}
-                      <span className="text-xs font-normal text-zinc-400">/ {plan.durationDays} days</span>
+                      <span className="text-xs font-normal text-[#94A3B8]">/ {plan.durationDays} days</span>
                     </p>
-                    <ul className="mt-4 space-y-2.5 border-t border-white/10 pt-4 text-sm text-zinc-300">
+                    <ul className="mt-4 space-y-2 border-t border-slate-400/15 pt-4 text-xs text-[#CBD5E1] sm:text-sm">
                       <li className="flex items-center gap-2">
-                        <Check className="h-4 w-4 shrink-0 text-[#00FF88]" />{' '}
+                        <Check className="h-4 w-4 shrink-0 text-[#34D399]" />{' '}
                         {plan.monthlyMessageLimit.toLocaleString()} AI replies / month
                       </li>
                       <li className="flex items-center gap-2">
-                        <Check className="h-4 w-4 shrink-0 text-[#00FF88]" /> Always-online 24/7 WhatsApp bot
+                        <Check className="h-4 w-4 shrink-0 text-[#34D399]" /> Always-online 24/7 WhatsApp bot
                       </li>
                       <li className="flex items-center gap-2">
-                        <Check className="h-4 w-4 shrink-0 text-[#00FF88]" />{' '}
+                        <Check className="h-4 w-4 shrink-0 text-[#34D399]" />{' '}
                         {isFree ? 'Included automatically on signup' : 'Pay via M-Pesa — get reconnected instantly'}
                       </li>
                     </ul>
@@ -598,10 +598,10 @@ export default function LandingView({ isAuthenticated, isAdmin, onNavigate }: La
                   <button
                     type="button"
                     onClick={() => onNavigate(isAuthenticated ? (isAdmin ? 'admin' : 'dashboard') : 'register')}
-                    className={`mt-6 min-h-[44px] w-full rounded-xl py-2.5 text-sm font-semibold transition-all ${
+                    className={`mt-5 min-h-[44px] w-full rounded-xl py-2.5 text-sm font-semibold transition-colors ${
                       featured || isFree
-                        ? 'neon-glow-btn bg-[#00FF88] text-black hover:opacity-90'
-                        : 'border border-[#00FF88]/40 bg-black/50 text-[#00FF88] hover:bg-[#00FF88] hover:text-black'
+                        ? 'neon-glow-btn bg-[#10B981] text-[#04120B] hover:bg-[#34D399]'
+                        : 'border border-emerald-500/35 bg-[#0D121A] text-[#34D399] hover:bg-[#10B981] hover:text-[#04120B]'
                     }`}
                   >
                     {isAuthenticated
@@ -619,35 +619,35 @@ export default function LandingView({ isAuthenticated, isAdmin, onNavigate }: La
         </section>
 
         {/* User Help Guide */}
-        <section id="help" className="py-14">
-          <div className="glass-card rounded-2xl p-6">
-            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-4">
-              <div className="flex items-center gap-2 text-sm font-semibold text-[#00FF88]">
+        <section id="help" className="py-10 sm:py-14">
+          <div className="glass-card rounded-2xl p-4 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-400/15 pb-3.5">
+              <div className="flex items-center gap-2 text-sm font-semibold text-[#34D399]">
                 <HelpCircle className="h-4 w-4" /> Step-by-Step User Guide
               </div>
               <a
                 href={WHATSAPP_SUPPORT_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#00FF88] hover:underline"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#34D399] hover:underline"
               >
                 <MessageCircle className="h-3.5 w-3.5" /> Chat With Support (+254 746 100 508)
               </a>
             </div>
-            <div className="mt-5 grid gap-6 text-xs leading-relaxed text-zinc-400 md:grid-cols-3">
+            <div className="mt-4 grid gap-5 text-xs leading-relaxed text-[#94A3B8] md:grid-cols-3">
               <div>
                 <p className="font-semibold text-white">How do I create an account?</p>
                 <p className="mt-1.5">
-                  Tap <strong className="text-zinc-200">Get Started</strong>, enter your mobile number (e.g.{' '}
-                  <span className="font-mono text-zinc-200">0712345678</span> or{' '}
-                  <span className="font-mono text-zinc-200">254712345678</span>), choose a password, and open your bot
+                  Tap <strong className="text-[#E2E8F0]">Get Started</strong>, enter your mobile number (e.g.{' '}
+                  <span className="font-mono text-[#E2E8F0]">0712345678</span> or{' '}
+                  <span className="font-mono text-[#E2E8F0]">254712345678</span>), choose a password, and open your bot
                   dashboard right away.
                 </p>
               </div>
               <div>
                 <p className="font-semibold text-white">How do I connect WhatsApp?</p>
                 <p className="mt-1.5">
-                  In the <strong className="text-zinc-200">WhatsApp</strong> tab, enter your WhatsApp number to
+                  In the <strong className="text-[#E2E8F0]">WhatsApp</strong> tab, enter your WhatsApp number to
                   receive an 8-character pairing code, then open WhatsApp → Linked Devices → Link with phone number
                   instead.
                 </p>
@@ -655,9 +655,9 @@ export default function LandingView({ isAuthenticated, isAdmin, onNavigate }: La
               <div>
                 <p className="font-semibold text-white">How do I train my bot?</p>
                 <p className="mt-1.5">
-                  Open <strong className="text-zinc-200">Train AI</strong> to upload PDFs, code files, or text notes,
-                  then fine-tune tone, language, and <span className="font-mono text-zinc-200">!search</span> /{' '}
-                  <span className="font-mono text-zinc-200">!dl</span> in <strong className="text-zinc-200">Personality</strong>.
+                  Open <strong className="text-[#E2E8F0]">Train AI</strong> to upload PDFs, code files, or text notes,
+                  then fine-tune tone, language, and <span className="font-mono text-[#E2E8F0]">!search</span> /{' '}
+                  <span className="font-mono text-[#E2E8F0]">!dl</span> in <strong className="text-[#E2E8F0]">Personality</strong>.
                 </p>
               </div>
             </div>
@@ -665,15 +665,15 @@ export default function LandingView({ isAuthenticated, isAdmin, onNavigate }: La
         </section>
       </main>
 
-      {/* Rich User-Wise Footer */}
+      {/* Rich Footer */}
       <footer className="glass-panel relative z-10 border-x-0 border-b-0">
-        <div className="mx-auto grid max-w-6xl gap-8 px-6 py-12 md:grid-cols-12">
+        <div className="mx-auto grid max-w-6xl gap-7 px-4 py-9 sm:px-6 sm:py-12 md:grid-cols-12">
           <div className="space-y-3 md:col-span-5">
             <div className="flex items-center gap-2.5">
               <img src="/icon.svg" alt="Ultimate Bot" className="h-8 w-8 rounded-lg" />
               <span className="font-display text-base font-semibold text-white">Ultimate Bot</span>
             </div>
-            <p className="max-w-sm text-xs leading-relaxed text-zinc-400">
+            <p className="max-w-sm text-xs leading-relaxed text-[#94A3B8]">
               Smart WhatsApp automation built for businesses, creators, and teams. Instant phone pairing, PDF &amp; code
               knowledge training, expressive AI personas, and effortless M-Pesa billing.
             </p>
@@ -681,7 +681,7 @@ export default function LandingView({ isAuthenticated, isAdmin, onNavigate }: La
               href={WHATSAPP_SUPPORT_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 rounded-xl border border-[#00FF88]/30 bg-[#00FF88]/10 px-4 py-2 text-xs font-semibold text-[#00FF88] transition-colors hover:bg-[#00FF88] hover:text-black"
+              className="inline-flex min-h-[38px] items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs font-semibold text-[#34D399] transition-colors hover:bg-[#10B981] hover:text-[#04120B]"
             >
               <MessageCircle className="h-3.5 w-3.5" /> WhatsApp Help: +254 746 100 508
             </a>
@@ -689,24 +689,24 @@ export default function LandingView({ isAuthenticated, isAdmin, onNavigate }: La
 
           <div className="space-y-2.5 text-xs md:col-span-3">
             <p className="font-semibold text-white">Explore</p>
-            <ul className="space-y-2 text-zinc-400">
+            <ul className="space-y-2 text-[#94A3B8]">
               <li>
-                <a href="#how-to-start" className="hover:text-[#00FF88]">
+                <a href="#how-to-start" className="hover:text-[#34D399]">
                   How to Start
                 </a>
               </li>
               <li>
-                <a href="#skills" className="hover:text-[#00FF88]">
+                <a href="#skills" className="hover:text-[#34D399]">
                   Bot Skills (!search &amp; !dl)
                 </a>
               </li>
               <li>
-                <a href="#training" className="hover:text-[#00FF88]">
+                <a href="#training" className="hover:text-[#34D399]">
                   Train With PDFs &amp; Code
                 </a>
               </li>
               <li>
-                <a href="#plans" className="hover:text-[#00FF88]">
+                <a href="#plans" className="hover:text-[#34D399]">
                   M-Pesa Pricing
                 </a>
               </li>
@@ -719,34 +719,34 @@ export default function LandingView({ isAuthenticated, isAdmin, onNavigate }: La
               <button
                 type="button"
                 onClick={() => onNavigate(isAuthenticated ? (isAdmin ? 'admin' : 'dashboard') : 'register')}
-                className="rounded-lg bg-[#00FF88] px-3.5 py-2 text-xs font-semibold text-black hover:opacity-90"
+                className="min-h-[38px] rounded-lg bg-[#10B981] px-3.5 py-2 text-xs font-semibold text-[#04120B] hover:bg-[#34D399]"
               >
                 {isAuthenticated ? 'Open My Workspace' : 'Create Free Account'}
               </button>
               <button
                 type="button"
                 onClick={() => onNavigate('login')}
-                className="rounded-lg border border-white/15 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:border-[#00FF88]/50"
+                className="min-h-[38px] rounded-lg border border-slate-400/20 px-3.5 py-2 text-xs font-medium text-[#E2E8F0] hover:border-emerald-500/50"
               >
                 Sign In
               </button>
               <PWAInstallButton compact />
             </div>
-            <p className="pt-2 text-[11px] text-zinc-500">
+            <p className="pt-2 text-[11px] text-slate-500">
               Need instant onboarding help? Tap the floating Helper AI button at the bottom right anytime.
             </p>
           </div>
         </div>
 
-        <div className="border-t border-white/10">
-          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-4 text-xs text-zinc-500">
+        <div className="border-t border-slate-400/15">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4 text-xs text-slate-500 sm:px-6">
             <span>© {new Date().getFullYear()} Ultimate Bot · All rights reserved</span>
             <span>Free Plan Included · Always-Online 24/7 Bots · Phone Pairing &amp; QR · Mobile App</span>
           </div>
         </div>
       </footer>
 
-      {/* Telegram-Style Mobile Bottom Navigation */}
+      {/* Mobile Bottom Navigation */}
       <MobileBottomNav
         activeKey={mobileSection}
         onSelect={handleMobileNavSelect}

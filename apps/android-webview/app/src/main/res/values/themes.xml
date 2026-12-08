@@ -4,5 +4,6 @@
         <item name="android:statusBarColor">@color/ub_black</item>
         <item name="android:navigationBarColor">@color/ub_black</item>
         <item name="colorPrimary">@color/ub_neon</item>
+        <item name="colorSurface">@color/ub_surface</item>
     </style>
 </resources>

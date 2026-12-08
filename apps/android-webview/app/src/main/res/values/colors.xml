@@ -1,5 +1,7 @@
 <resources>
-    <color name="ub_black">#000000</color>
-    <color name="ub_neon">#00FF88</color>
-    <color name="ub_white">#FFFFFF</color>
+    <color name="ub_black">#080B10</color>
+    <color name="ub_surface">#10151D</color>
+    <color name="ub_neon">#10B981</color>
+    <color name="ub_emerald_bright">#34D399</color>
+    <color name="ub_white">#F1F5F9</color>
 </resources>

@@ -19,8 +19,8 @@ export default defineConfig(() => {
           short_name: 'UltimateBot',
           description:
             'Smart WhatsApp AI automation with OpenRouter models, PDF & code training, and M-Pesa checkout.',
-          theme_color: '#000000',
-          background_color: '#000000',
+          theme_color: '#080B10',
+          background_color: '#080B10',
           display: 'standalone',
           orientation: 'portrait-primary',
           start_url: '/',
@@ -47,6 +47,9 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          skipWaiting: true,
+          clientsClaim: true,
+          cleanupOutdatedCaches: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,webp,woff,woff2}'],
           navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [

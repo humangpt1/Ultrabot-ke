@@ -315,14 +315,14 @@ export default function PersonalityStudio({
       <section className="neon-glow-card rounded-2xl p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-[#00FF88]">
+            <p className="text-xs font-semibold uppercase tracking-wide text-[#34D399]">
               Bot Completion Tracker
             </p>
             <div className="mt-0.5 flex items-baseline gap-3">
               <h2 className="font-display text-lg font-semibold text-white">
                 {botName || 'Your Assistant'} Readiness
               </h2>
-              <span className="font-mono text-base font-bold tabular-nums text-[#00FF88]">
+              <span className="font-mono text-base font-bold tabular-nums text-[#34D399]">
                 {completion.percent}%
               </span>
               <span className="font-mono text-xs tabular-nums text-zinc-400">
@@ -335,7 +335,7 @@ export default function PersonalityStudio({
             <button
               type="button"
               onClick={onOpenCreator}
-              className="neon-glow-btn inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#00FF88] px-4 py-2 text-xs font-semibold text-black"
+              className="neon-glow-btn inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#10B981] px-4 py-2 text-xs font-semibold text-[#04120B]"
             >
               <Wand2 className="h-3.5 w-3.5" /> Guided AI Bot Creator
             </button>
@@ -343,7 +343,7 @@ export default function PersonalityStudio({
               type="button"
               onClick={handleRandomize}
               disabled={randomizing}
-              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#00A3FF]/40 bg-[#00A3FF]/10 px-4 py-2 text-xs font-semibold text-[#00A3FF] hover:bg-[#00A3FF]/20 disabled:opacity-50"
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#38BDF8]/40 bg-[#38BDF8]/10 px-4 py-2 text-xs font-semibold text-[#38BDF8] hover:bg-[#38BDF8]/20 disabled:opacity-50"
             >
               {randomizing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Shuffle className="h-3.5 w-3.5" />}
               Randomize Personality
@@ -353,7 +353,7 @@ export default function PersonalityStudio({
 
         <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-white/10">
           <div
-            className="h-full rounded-full bg-[#00FF88] transition-all duration-300"
+            className="h-full rounded-full bg-[#10B981] transition-all duration-300"
             style={{ width: `${completion.percent}%` }}
           />
         </div>
@@ -366,14 +366,14 @@ export default function PersonalityStudio({
               onClick={() => handleCompletionClick(item)}
               className={`flex flex-col justify-between rounded-xl border p-3 text-left transition-colors ${
                 item.completed
-                  ? 'border-[#00FF88]/30 bg-[#00FF88]/[0.06]'
-                  : 'border-white/10 bg-black/45 hover:border-white/25'
+                  ? 'border-[#10B981]/30 bg-[#10B981]/[0.06]'
+                  : 'border-white/10 bg-[#0D121A]/85 hover:border-white/25'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-white">{item.label}</span>
                 <CheckCircle2
-                  className={`h-4 w-4 shrink-0 ${item.completed ? 'text-[#00FF88]' : 'text-zinc-600'}`}
+                  className={`h-4 w-4 shrink-0 ${item.completed ? 'text-[#34D399]' : 'text-zinc-600'}`}
                 />
               </div>
               <p className="mt-1.5 line-clamp-2 text-[11px] leading-snug text-zinc-400">{item.detail}</p>
@@ -382,9 +382,9 @@ export default function PersonalityStudio({
         </div>
 
         {randomProposal && (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#00A3FF]/40 bg-black/70 p-4 text-xs">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#38BDF8]/40 bg-[#080B10]/90 p-4 text-xs">
             <div className="min-w-0 flex-1 space-y-1">
-              <p className="font-semibold text-[#00A3FF]">
+              <p className="font-semibold text-[#38BDF8]">
                 Random Blend · {randomProposal.presetLabel}
               </p>
               <p className="text-white">{randomProposal.studio.cards.personalitySummary}</p>
@@ -394,7 +394,7 @@ export default function PersonalityStudio({
               <button
                 type="button"
                 onClick={acceptRandomProposal}
-                className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-[#00FF88] px-3.5 py-1.5 font-semibold text-black"
+                className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-[#10B981] px-3.5 py-1.5 font-semibold text-[#04120B]"
               >
                 <Check className="h-3.5 w-3.5" /> Apply Blend
               </button>
@@ -417,16 +417,16 @@ export default function PersonalityStudio({
         )}
 
         {studioBanner && (
-          <p className="mt-3 text-xs text-[#00FF88]">{studioBanner}</p>
+          <p className="mt-3 text-xs text-[#34D399]">{studioBanner}</p>
         )}
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
-          <div className="flex rounded-xl border border-white/10 bg-black/50 p-1 text-xs">
+          <div className="flex rounded-xl border border-white/10 bg-[#0D121A]/85 p-1 text-xs">
             <button
               type="button"
               onClick={() => setStudioMode('simple')}
               className={`min-h-[36px] rounded-lg px-3.5 py-1.5 font-semibold transition-colors ${
-                studioMode === 'simple' ? 'bg-[#00FF88] text-black' : 'text-zinc-400 hover:text-white'
+                studioMode === 'simple' ? 'bg-[#10B981] text-[#04120B]' : 'text-zinc-400 hover:text-white'
               }`}
             >
               Simple Setup
@@ -435,7 +435,7 @@ export default function PersonalityStudio({
               type="button"
               onClick={() => setStudioMode('full')}
               className={`min-h-[36px] rounded-lg px-3.5 py-1.5 font-semibold transition-colors ${
-                studioMode === 'full' ? 'bg-[#00FF88] text-black' : 'text-zinc-400 hover:text-white'
+                studioMode === 'full' ? 'bg-[#10B981] text-[#04120B]' : 'text-zinc-400 hover:text-white'
               }`}
             >
               Full Studio (Archetypes, Sliders &amp; 20 Cards)
@@ -466,7 +466,7 @@ export default function PersonalityStudio({
               className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold ${
                 emergencyStop
                   ? 'bg-red-600 text-white'
-                  : 'border border-white/15 bg-black/50 text-zinc-300 hover:border-red-900/60'
+                  : 'border border-white/15 bg-[#0D121A]/85 text-zinc-300 hover:border-red-900/60'
               }`}
             >
               <ShieldAlert className="h-3.5 w-3.5" />
@@ -552,15 +552,15 @@ export default function PersonalityStudio({
             />
           </div>
 
-          <div className="grid gap-2.5 rounded-xl border border-white/10 bg-black/40 p-3.5 sm:grid-cols-2">
+          <div className="grid gap-2.5 rounded-xl border border-white/10 bg-[#0D121A]/85 p-3.5 sm:grid-cols-2">
             <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-200">
               <input
                 type="checkbox"
                 checked={autoReplyEnabled}
                 onChange={(e) => setAutoReplyEnabled(e.target.checked)}
-                className="accent-[#00FF88]"
+                className="accent-[#10B981]"
               />
-              <Bot className="h-3.5 w-3.5 text-[#00FF88]" />
+              <Bot className="h-3.5 w-3.5 text-[#34D399]" />
               Auto-Reply to Direct Chats
             </label>
             <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-200">
@@ -568,9 +568,9 @@ export default function PersonalityStudio({
                 type="checkbox"
                 checked={enableGroupReplies}
                 onChange={(e) => setEnableGroupReplies(e.target.checked)}
-                className="accent-[#00FF88]"
+                className="accent-[#10B981]"
               />
-              <Users className="h-3.5 w-3.5 text-[#00FF88]" />
+              <Users className="h-3.5 w-3.5 text-[#34D399]" />
               Reply in WhatsApp Groups
             </label>
             <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-200">
@@ -578,9 +578,9 @@ export default function PersonalityStudio({
                 type="checkbox"
                 checked={enableWebSearch}
                 onChange={(e) => setEnableWebSearch(e.target.checked)}
-                className="accent-[#00FF88]"
+                className="accent-[#10B981]"
               />
-              <Globe className="h-3.5 w-3.5 text-[#00FF88]" />
+              <Globe className="h-3.5 w-3.5 text-[#34D399]" />
               Live Web Search ({commandPrefix}search)
             </label>
             <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-200">
@@ -588,15 +588,15 @@ export default function PersonalityStudio({
                 type="checkbox"
                 checked={enableUrlDownload}
                 onChange={(e) => setEnableUrlDownload(e.target.checked)}
-                className="accent-[#00FF88]"
+                className="accent-[#10B981]"
               />
-              <Download className="h-3.5 w-3.5 text-[#00FF88]" />
+              <Download className="h-3.5 w-3.5 text-[#34D399]" />
               Link &amp; Media Helper ({commandPrefix}dl)
             </label>
           </div>
 
           {/* Automation: Quiet Hours & Ignored Numbers */}
-          <div className="space-y-3 rounded-xl border border-white/10 bg-black/40 p-4 text-xs">
+          <div className="space-y-3 rounded-xl border border-white/10 bg-[#0D121A]/85 p-4 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="flex cursor-pointer items-center gap-2 font-semibold text-white">
                 <input
@@ -608,7 +608,7 @@ export default function PersonalityStudio({
                       automationRules: { ...prev.automationRules, quietHoursEnabled: e.target.checked },
                     }))
                   }
-                  className="accent-[#00FF88]"
+                  className="accent-[#10B981]"
                 />
                 Quiet Hours (Pause Auto-Replies Overnight)
               </label>
@@ -645,7 +645,7 @@ export default function PersonalityStudio({
                 {studio.automationRules.ignoreNumbers.map((num) => (
                   <span
                     key={num}
-                    className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-black/50 px-2.5 py-1 font-mono text-[11px] text-zinc-200"
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#0D121A]/85 px-2.5 py-1 font-mono text-[11px] text-zinc-200"
                   >
                     {num}
                     <button
@@ -689,7 +689,7 @@ export default function PersonalityStudio({
                     }));
                     setIgnoreInput('');
                   }}
-                  className="rounded-xl border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-[#00FF88] hover:border-[#00FF88]"
+                  className="rounded-xl border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-[#34D399] hover:border-[#10B981]"
                 >
                   + Ignore
                 </button>
@@ -702,12 +702,12 @@ export default function PersonalityStudio({
               type="button"
               disabled={savingConfig}
               onClick={(e) => onSaveManual(e as unknown as React.FormEvent)}
-              className="neon-glow-btn min-h-[42px] rounded-xl bg-[#00FF88] px-5 py-2 text-xs font-semibold text-black disabled:opacity-50"
+              className="neon-glow-btn min-h-[42px] rounded-xl bg-[#10B981] px-5 py-2 text-xs font-semibold text-[#04120B] disabled:opacity-50"
             >
               {savingConfig ? 'Saving...' : 'Save Settings Now'}
             </button>
           </div>
-          {configNotice && <p className="text-xs text-[#00FF88]">{configNotice}</p>}
+          {configNotice && <p className="text-xs text-[#34D399]">{configNotice}</p>}
           {configError && <p className="text-xs text-red-400">{configError}</p>}
         </section>
       )}
@@ -719,13 +719,13 @@ export default function PersonalityStudio({
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3.5">
           <div>
             <h3 className="flex items-center gap-2 font-display text-base font-semibold text-white">
-              <Sparkles className="h-4 w-4 text-[#00FF88]" /> One-Click Personality Presets
+              <Sparkles className="h-4 w-4 text-[#34D399]" /> One-Click Personality Presets
             </h3>
             <p className="mt-0.5 text-xs text-zinc-400">
               Start from a complete personality preset, then mix archetypes and sliders freely below.
             </p>
           </div>
-          <span className="font-mono text-xs text-[#00FF88]">{aiReadyLabel}</span>
+          <span className="font-mono text-xs text-[#34D399]">{aiReadyLabel}</span>
         </div>
 
         <div className="mt-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
@@ -739,10 +739,10 @@ export default function PersonalityStudio({
                 className={`rounded-xl p-3 text-left transition-all ${
                   active
                     ? 'neon-glow-card'
-                    : 'border border-white/10 bg-black/45 hover:border-[#00FF88]/40'
+                    : 'border border-white/10 bg-[#0D121A]/85 hover:border-[#10B981]/40'
                 }`}
               >
-                <p className={`text-xs font-semibold ${active ? 'text-[#00FF88]' : 'text-white'}`}>
+                <p className={`text-xs font-semibold ${active ? 'text-[#34D399]' : 'text-white'}`}>
                   {preset.name}
                 </p>
                 <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-zinc-400">{preset.tagline}</p>
@@ -762,8 +762,8 @@ export default function PersonalityStudio({
                   onClick={() => onApplyQuickPreset(p)}
                   className={`rounded-lg border px-3 py-1.5 text-xs transition-colors ${
                     personaPreset === p.id
-                      ? 'border-[#00FF88] bg-[#00FF88]/15 font-semibold text-[#00FF88]'
-                      : 'border-white/10 bg-black/45 text-zinc-300 hover:border-[#00FF88]/40'
+                      ? 'border-[#10B981] bg-[#10B981]/15 font-semibold text-[#34D399]'
+                      : 'border-white/10 bg-[#0D121A]/85 text-zinc-300 hover:border-[#10B981]/40'
                   }`}
                 >
                   {p.name}
@@ -786,7 +786,7 @@ export default function PersonalityStudio({
             </p>
           </div>
           {activeArchetypePairs.length > 0 && (
-            <p className="font-mono text-xs tabular-nums text-[#00FF88]">
+            <p className="font-mono text-xs tabular-nums text-[#34D399]">
               {activeArchetypePairs
                 .slice(0, 3)
                 .map(([id, pct]) => {
@@ -808,7 +808,7 @@ export default function PersonalityStudio({
                 className={`flex flex-col justify-between rounded-xl border p-3.5 transition-all ${
                   active
                     ? 'neon-glow-card'
-                    : 'border-white/10 bg-black/45 hover:border-white/25'
+                    : 'border-white/10 bg-[#0D121A]/85 hover:border-white/25'
                 }`}
               >
                 <button
@@ -817,7 +817,7 @@ export default function PersonalityStudio({
                   className="text-left"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className={`text-xs font-semibold ${active ? 'text-[#00FF88]' : 'text-white'}`}>
+                    <span className={`text-xs font-semibold ${active ? 'text-[#34D399]' : 'text-white'}`}>
                       {arch.name}
                     </span>
                     <span className="font-mono text-xs tabular-nums text-zinc-400">
@@ -840,7 +840,7 @@ export default function PersonalityStudio({
                       value={weight}
                       onChange={(e) => setArchetypeWeight(arch.id, Number(e.target.value))}
                       aria-label={`${arch.name} blend percentage`}
-                      className="w-full accent-[#00FF88]"
+                      className="w-full accent-[#10B981]"
                     />
                   </div>
                 )}
@@ -855,7 +855,7 @@ export default function PersonalityStudio({
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3.5">
           <div>
             <h3 className="flex items-center gap-2 font-display text-base font-semibold text-white">
-              <SlidersHorizontal className="h-4 w-4 text-[#00A3FF]" /> 15 Voice &amp; Trait Dials
+              <SlidersHorizontal className="h-4 w-4 text-[#38BDF8]" /> 15 Voice &amp; Trait Dials
             </h3>
             <p className="mt-0.5 text-xs text-zinc-400">
               Fine-tune humour, sarcasm, empathy, technical depth, slang/Sheng usage, and pacing.
@@ -870,11 +870,11 @@ export default function PersonalityStudio({
             return (
               <div
                 key={meta.key}
-                className="rounded-xl border border-white/10 bg-black/45 p-3.5"
+                className="rounded-xl border border-white/10 bg-[#0D121A]/85 p-3.5"
               >
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-medium text-white">{meta.label}</span>
-                  <span className="font-mono font-semibold tabular-nums text-[#00FF88]">{val}%</span>
+                  <span className="font-mono font-semibold tabular-nums text-[#34D399]">{val}%</span>
                 </div>
                 <input
                   type="range"
@@ -883,7 +883,7 @@ export default function PersonalityStudio({
                   value={val}
                   onChange={(e) => setSliderValue(meta.key, Number(e.target.value))}
                   aria-label={meta.label}
-                  className="mt-2.5 w-full accent-[#00FF88]"
+                  className="mt-2.5 w-full accent-[#10B981]"
                 />
                 <div className="mt-1 flex justify-between text-[10px] text-zinc-500">
                   <span>{meta.lowLabel}</span>
@@ -914,8 +914,8 @@ export default function PersonalityStudio({
                 onClick={() => setCardFilter(cat)}
                 className={`rounded-lg px-3 py-1.5 font-medium transition-colors ${
                   cardFilter === cat
-                    ? 'bg-[#00FF88] font-semibold text-black'
-                    : 'border border-white/10 bg-black/45 text-zinc-300 hover:border-white/30'
+                    ? 'bg-[#10B981] font-semibold text-[#04120B]'
+                    : 'border border-white/10 bg-[#0D121A]/85 text-zinc-300 hover:border-white/30'
                 }`}
               >
                 {cat}
@@ -944,8 +944,8 @@ export default function PersonalityStudio({
                 }}
                 className={`flex flex-col justify-between rounded-xl border p-3.5 text-left transition-colors ${
                   isFilled
-                    ? 'border-white/15 bg-black/55 hover:border-[#00FF88]/50'
-                    : 'border-dashed border-white/10 bg-black/30 hover:border-[#00A3FF]/50'
+                    ? 'border-white/15 bg-[#0D121A]/85 hover:border-[#10B981]/50'
+                    : 'border-dashed border-white/10 bg-black/30 hover:border-[#38BDF8]/50'
                 }`}
               >
                 <div>
@@ -955,7 +955,7 @@ export default function PersonalityStudio({
                   </div>
                   <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-zinc-400">{preview}</p>
                 </div>
-                <span className="mt-2.5 text-[11px] font-semibold text-[#00FF88]">
+                <span className="mt-2.5 text-[11px] font-semibold text-[#34D399]">
                   {isFilled ? 'Edit →' : 'Configure →'}
                 </span>
               </button>
@@ -967,14 +967,14 @@ export default function PersonalityStudio({
       {/* Card Editor Modal */}
       {editingDef && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#080B10]/90 p-4 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
         >
           <div className="neon-glow-card w-full max-w-lg space-y-4 rounded-2xl p-5 sm:p-6">
             <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-3">
               <div>
-                <p className="font-mono text-[11px] uppercase text-[#00FF88]">{editingDef.category}</p>
+                <p className="font-mono text-[11px] uppercase text-[#34D399]">{editingDef.category}</p>
                 <h4 className="font-display text-base font-semibold text-white">{editingDef.title}</h4>
                 <p className="mt-0.5 text-xs text-zinc-400">{editingDef.description}</p>
               </div>
@@ -1022,7 +1022,7 @@ export default function PersonalityStudio({
                               },
                             }))
                           }
-                          className="rounded-lg border border-white/10 bg-black/55 px-3 py-2 text-left text-xs text-zinc-300 hover:border-[#00FF88]/50 hover:text-[#00FF88]"
+                          className="rounded-lg border border-white/10 bg-[#0D121A]/85 px-3 py-2 text-left text-xs text-zinc-300 hover:border-[#10B981]/50 hover:text-[#34D399]"
                         >
                           {sug}
                         </button>
@@ -1037,7 +1037,7 @@ export default function PersonalityStudio({
                   {(studio.cards[editingDef.key] as string[]).map((item, i) => (
                     <span
                       key={`${item}-${i}`}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#00FF88]/30 bg-[#00FF88]/10 px-2.5 py-1 text-xs text-[#00FF88]"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#10B981]/30 bg-[#10B981]/10 px-2.5 py-1 text-xs text-[#34D399]"
                     >
                       <span>{item}</span>
                       <button
@@ -1099,7 +1099,7 @@ export default function PersonalityStudio({
                       });
                       setNewListEntry('');
                     }}
-                    className="inline-flex items-center gap-1 rounded-xl bg-[#00FF88] px-3.5 py-2 text-xs font-semibold text-black"
+                    className="inline-flex items-center gap-1 rounded-xl bg-[#10B981] px-3.5 py-2 text-xs font-semibold text-[#04120B]"
                   >
                     <Plus className="h-3.5 w-3.5" /> Add
                   </button>
@@ -1123,7 +1123,7 @@ export default function PersonalityStudio({
                               };
                             })
                           }
-                          className="rounded-lg border border-white/10 bg-black/55 px-2.5 py-1 text-xs text-zinc-300 hover:border-[#00FF88]/50 hover:text-[#00FF88]"
+                          className="rounded-lg border border-white/10 bg-[#0D121A]/85 px-2.5 py-1 text-xs text-zinc-300 hover:border-[#10B981]/50 hover:text-[#34D399]"
                         >
                           + {sug}
                         </button>
@@ -1138,7 +1138,7 @@ export default function PersonalityStudio({
               <button
                 type="button"
                 onClick={() => setEditingCardKey(null)}
-                className="neon-glow-btn min-h-[40px] rounded-xl bg-[#00FF88] px-5 py-2 text-xs font-semibold text-black"
+                className="neon-glow-btn min-h-[40px] rounded-xl bg-[#10B981] px-5 py-2 text-xs font-semibold text-[#04120B]"
               >
                 Done (Autosaves in 2s)
               </button>
@@ -1184,7 +1184,7 @@ export default function PersonalityStudio({
                 className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold ${
                   emergencyStop
                     ? 'bg-red-600 text-white'
-                    : 'border border-white/15 bg-black/50 text-zinc-300 hover:border-red-900/60'
+                    : 'border border-white/15 bg-[#0D121A]/85 text-zinc-300 hover:border-red-900/60'
                 }`}
               >
                 <ShieldAlert className="h-3.5 w-3.5" />
@@ -1228,8 +1228,8 @@ export default function PersonalityStudio({
                     onClick={() => setModelId(slug)}
                     className={`rounded-lg px-2 py-1 font-mono text-[10px] transition-colors ${
                       modelId === slug
-                        ? 'bg-[#00FF88] font-semibold text-black'
-                        : 'border border-white/10 bg-black/50 text-zinc-300 hover:border-[#00FF88]/50'
+                        ? 'bg-[#10B981] font-semibold text-[#04120B]'
+                        : 'border border-white/10 bg-[#0D121A]/85 text-zinc-300 hover:border-[#10B981]/50'
                     }`}
                   >
                     {slug}
@@ -1324,15 +1324,15 @@ export default function PersonalityStudio({
               />
             </div>
 
-            <div className="grid gap-2.5 rounded-xl border border-white/10 bg-black/40 p-3.5 sm:grid-cols-2">
+            <div className="grid gap-2.5 rounded-xl border border-white/10 bg-[#0D121A]/85 p-3.5 sm:grid-cols-2">
               <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-200">
                 <input
                   type="checkbox"
                   checked={enableWebSearch}
                   onChange={(e) => setEnableWebSearch(e.target.checked)}
-                  className="accent-[#00FF88]"
+                  className="accent-[#10B981]"
                 />
-                <Globe className="h-3.5 w-3.5 text-[#00FF88]" />
+                <Globe className="h-3.5 w-3.5 text-[#34D399]" />
                 Live Web Search ({commandPrefix}search)
               </label>
               <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-200">
@@ -1340,9 +1340,9 @@ export default function PersonalityStudio({
                   type="checkbox"
                   checked={enableUrlDownload}
                   onChange={(e) => setEnableUrlDownload(e.target.checked)}
-                  className="accent-[#00FF88]"
+                  className="accent-[#10B981]"
                 />
-                <Download className="h-3.5 w-3.5 text-[#00FF88]" />
+                <Download className="h-3.5 w-3.5 text-[#34D399]" />
                 Link &amp; Media Helper ({commandPrefix}dl)
               </label>
               <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-200">
@@ -1350,9 +1350,9 @@ export default function PersonalityStudio({
                   type="checkbox"
                   checked={enableGroupReplies}
                   onChange={(e) => setEnableGroupReplies(e.target.checked)}
-                  className="accent-[#00FF88]"
+                  className="accent-[#10B981]"
                 />
-                <Users className="h-3.5 w-3.5 text-[#00FF88]" />
+                <Users className="h-3.5 w-3.5 text-[#34D399]" />
                 Reply in WhatsApp Groups
               </label>
               <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-200">
@@ -1360,9 +1360,9 @@ export default function PersonalityStudio({
                   type="checkbox"
                   checked={autoReplyEnabled}
                   onChange={(e) => setAutoReplyEnabled(e.target.checked)}
-                  className="accent-[#00FF88]"
+                  className="accent-[#10B981]"
                 />
-                <Bot className="h-3.5 w-3.5 text-[#00FF88]" />
+                <Bot className="h-3.5 w-3.5 text-[#34D399]" />
                 Auto-Reply to Direct Chats
               </label>
             </div>
@@ -1383,14 +1383,14 @@ export default function PersonalityStudio({
               <button
                 type="submit"
                 disabled={savingConfig}
-                className="neon-glow-btn min-h-[42px] whitespace-nowrap rounded-xl bg-[#00FF88] px-5 py-2 text-xs font-semibold text-black disabled:opacity-50"
+                className="neon-glow-btn min-h-[42px] whitespace-nowrap rounded-xl bg-[#10B981] px-5 py-2 text-xs font-semibold text-[#04120B] disabled:opacity-50"
               >
                 {savingConfig ? 'Saving...' : 'Save Settings Now'}
               </button>
             </div>
 
             {/* Save Version Snapshot for Side-by-Side Comparison */}
-            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-black/50 p-3.5">
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-[#0D121A]/85 p-3.5">
               <input
                 value={snapshotLabel}
                 onChange={(e) => setSnapshotLabel(e.target.value)}
@@ -1401,16 +1401,16 @@ export default function PersonalityStudio({
                 type="button"
                 disabled={savingSnapshot}
                 onClick={() => void handleSaveSnapshot()}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#00A3FF]/40 bg-[#00A3FF]/10 px-3.5 py-2 text-xs font-semibold text-[#00A3FF] hover:bg-[#00A3FF]/20"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#38BDF8]/40 bg-[#38BDF8]/10 px-3.5 py-2 text-xs font-semibold text-[#38BDF8] hover:bg-[#38BDF8]/20"
               >
                 <BookmarkPlus className="h-3.5 w-3.5" />
                 {savingSnapshot ? 'Saving...' : 'Save Snapshot'}
               </button>
             </div>
 
-            <div className="rounded-xl border border-white/10 bg-black/45 p-4 text-xs text-zinc-400">
+            <div className="rounded-xl border border-white/10 bg-[#0D121A]/85 p-4 text-xs text-zinc-400">
               <p className="flex items-center gap-1.5 font-semibold text-white">
-                <HelpCircle className="h-3.5 w-3.5 text-[#00FF88]" /> WhatsApp Commands Cheat Sheet
+                <HelpCircle className="h-3.5 w-3.5 text-[#34D399]" /> WhatsApp Commands Cheat Sheet
               </p>
               <p className="mt-1.5 leading-relaxed">
                 Customers chatting on WhatsApp can type <span className="font-mono text-zinc-200">{commandPrefix}help</span>,{' '}
@@ -1420,7 +1420,7 @@ export default function PersonalityStudio({
               </p>
             </div>
 
-            {configNotice && <p className="text-xs text-[#00FF88]">{configNotice}</p>}
+            {configNotice && <p className="text-xs text-[#34D399]">{configNotice}</p>}
             {configError && <p className="text-xs text-red-400">{configError}</p>}
           </form>
         )}

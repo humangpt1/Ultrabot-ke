@@ -22,8 +22,8 @@ export function PWAInstallButton({ compact = false }: { compact?: boolean }) {
         type="button"
         onClick={() => void handleClick()}
         title="Install Ultimate Bot App"
-        className={`inline-flex shrink-0 touch-manipulation items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#00FF88]/40 bg-[#00FF88]/10 font-semibold text-[#00FF88] transition-colors hover:bg-[#00FF88] hover:text-black ${
-          compact ? 'px-2.5 py-1.5 text-[11px]' : 'px-3 py-2 text-xs'
+        className={`inline-flex shrink-0 touch-manipulation items-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-500/35 bg-emerald-500/10 font-semibold text-[#34D399] transition-colors hover:bg-[#10B981] hover:text-[#04120B] ${
+          compact ? 'min-h-[36px] px-2.5 py-1.5 text-[11px]' : 'min-h-[40px] px-3.5 py-2 text-xs'
         }`}
       >
         <Download className="h-3.5 w-3.5" />
@@ -35,22 +35,22 @@ export function PWAInstallButton({ compact = false }: { compact?: boolean }) {
           role="dialog"
           aria-modal="true"
           aria-label="Install Ultimate Bot Mobile App"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#080B10]/85 p-4 backdrop-blur-md"
         >
-          <div className="neon-glow-card w-full max-w-sm space-y-4 rounded-2xl p-6 text-xs text-zinc-300">
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+          <div className="neon-glow-card w-full max-w-sm space-y-4 rounded-2xl p-5 text-xs text-[#CBD5E1] sm:p-6">
+            <div className="flex items-center justify-between border-b border-slate-400/15 pb-3">
               <div className="flex items-center gap-2.5">
                 <img src="/icon.svg" alt="Ultimate Bot" className="h-8 w-8 rounded-lg" />
                 <div>
-                  <p className="font-display text-sm font-semibold text-white">Install Ultimate Bot</p>
-                  <p className="text-[11px] text-[#00FF88]">Full-screen mobile app experience</p>
+                  <p className="font-display text-sm font-semibold text-[#F1F5F9]">Install Ultimate Bot</p>
+                  <p className="text-[11px] text-[#34D399]">Full-screen mobile app experience</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setShowGuide(false)}
                 aria-label="Close install guide"
-                className="rounded-lg p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -59,20 +59,20 @@ export function PWAInstallButton({ compact = false }: { compact?: boolean }) {
             {isIOS ? (
               <ol className="space-y-3 leading-relaxed">
                 <li className="flex items-start gap-2.5">
-                  <span className="font-mono font-semibold text-[#00FF88]">01</span>
+                  <span className="font-mono font-semibold text-[#34D399]">01</span>
                   <span>
-                    Tap the <Share className="mx-0.5 inline h-3.5 w-3.5 text-[#00A3FF]" />{' '}
+                    Tap the <Share className="mx-0.5 inline h-3.5 w-3.5 text-[#38BDF8]" />{' '}
                     <strong className="text-white">Share</strong> button at the bottom of Safari.
                   </span>
                 </li>
                 <li className="flex items-start gap-2.5">
-                  <span className="font-mono font-semibold text-[#00FF88]">02</span>
+                  <span className="font-mono font-semibold text-[#34D399]">02</span>
                   <span>
                     Scroll down and select <strong className="text-white">Add to Home Screen</strong>.
                   </span>
                 </li>
                 <li className="flex items-start gap-2.5">
-                  <span className="font-mono font-semibold text-[#00FF88]">03</span>
+                  <span className="font-mono font-semibold text-[#34D399]">03</span>
                   <span>
                     Tap <strong className="text-white">Add</strong> to launch Ultimate Bot cleanly like a native app.
                   </span>
@@ -81,16 +81,16 @@ export function PWAInstallButton({ compact = false }: { compact?: boolean }) {
             ) : (
               <div className="space-y-2.5 leading-relaxed">
                 <p className="flex items-center gap-2 font-medium text-white">
-                  <Smartphone className="h-4 w-4 text-[#00FF88]" /> Quick Browser & Desktop Install
+                  <Smartphone className="h-4 w-4 text-[#34D399]" /> Quick Browser &amp; Desktop Install
                 </p>
                 <p>
                   Open your browser menu (<strong className="text-white">⋮</strong> or address bar icon) and tap{' '}
                   <strong className="text-white">Install app</strong> or{' '}
                   <strong className="text-white">Add to Home screen</strong> on Android, Windows, or macOS.
                 </p>
-                <p className="rounded-xl border border-white/10 bg-black/50 p-2.5 text-[11px] text-zinc-400">
-                  Native Android APK (<code className="text-zinc-200">apps/android-webview</code>) and Desktop
-                  Electron WebView (<code className="text-zinc-200">apps/desktop-webview</code>) packages are also
+                <p className="rounded-xl border border-slate-400/15 bg-[#0D121A] p-2.5 text-[11px] text-[#94A3B8]">
+                  Native Android APK (<code className="text-[#E2E8F0]">apps/android-webview</code>) and Desktop
+                  Electron WebView (<code className="text-[#E2E8F0]">apps/desktop-webview</code>) packages are also
                   included in the repository.
                 </p>
               </div>
@@ -99,7 +99,7 @@ export function PWAInstallButton({ compact = false }: { compact?: boolean }) {
             <button
               type="button"
               onClick={() => setShowGuide(false)}
-              className="neon-glow-btn w-full rounded-xl bg-[#00FF88] py-2.5 font-semibold text-black"
+              className="neon-glow-btn min-h-[44px] w-full rounded-xl bg-[#10B981] py-2.5 font-semibold text-[#04120B] hover:bg-[#34D399]"
             >
               Got it
             </button>
@@ -132,7 +132,7 @@ export function OfflineIndicator() {
     <div
       role="status"
       aria-live="polite"
-      className="fixed top-3 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full border border-amber-500/40 bg-black/90 px-4 py-1.5 text-xs font-medium text-amber-300 shadow-lg backdrop-blur-md"
+      className="fixed top-3 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full border border-amber-500/40 bg-[#10151D]/95 px-4 py-1.5 text-xs font-medium text-amber-300 shadow-lg backdrop-blur-md"
     >
       <WifiOff className="h-3.5 w-3.5" />
       <span>Offline mode · Reconnecting automatically when online</span>

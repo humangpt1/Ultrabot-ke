@@ -15,7 +15,7 @@ export const TEXT_SCALE_OPTIONS: Array<{
 ];
 
 export function readUiTextScale(): UiTextScale {
-  if (typeof window === 'undefined') return 'large';
+  if (typeof window === 'undefined') return 'standard';
   try {
     const saved = window.localStorage.getItem(STORAGE_KEY);
     if (saved === 'standard' || saved === 'large' || saved === 'xlarge') {
@@ -24,12 +24,12 @@ export function readUiTextScale(): UiTextScale {
   } catch {
     // ignore storage errors
   }
-  return 'large';
+  return 'standard';
 }
 
 export function applyUiTextScale(scale: UiTextScale): void {
   if (typeof document === 'undefined') return;
-  const opt = TEXT_SCALE_OPTIONS.find((o) => o.key === scale) ?? TEXT_SCALE_OPTIONS[1];
+  const opt = TEXT_SCALE_OPTIONS.find((o) => o.key === scale) ?? TEXT_SCALE_OPTIONS[0];
   document.documentElement.style.fontSize = `${opt.rootPx}px`;
   document.documentElement.dataset.textScale = opt.key;
 }

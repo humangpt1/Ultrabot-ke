@@ -29,7 +29,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { resolveWhatsAppCapabilities, type WorkerCapabilitiesMap } from '../../shared/botTypes';
-import { apiFetch } from '../lib/api';
+import { ApiError, apiFetch } from '../lib/api';
 import { readLocalDraft, writeLocalDraft } from '../lib/draftStorage';
 import { AdminWorkspaceSkeleton } from './LoadingSkeletons';
 import MobileBottomNav from './MobileBottomNav';
@@ -336,15 +336,20 @@ export default function AdminDashboard({
       setError('');
       setDraftState(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'saved');
     } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        onLogout();
+        return;
+      }
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         setDraftState('offline');
+        setError('You appear to be offline. Reconnect and tap Retry.');
       } else {
         setError(err instanceof Error ? err.message : 'Unable to load admin console');
       }
     } finally {
       setRefreshing(false);
     }
-  }, []);
+  }, [onLogout]);
 
   const flushOfflineQueue = useCallback(async () => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
@@ -935,6 +940,44 @@ export default function AdminDashboard({
   }, [data?.customers, userFilter, userSearch, userSort]);
 
   if (!data) {
+    if (error && !refreshing) {
+      return (
+        <div className="pt-safe pb-safe flex min-h-screen items-center justify-center bg-[#080B10] px-4 py-8 text-[#F1F5F9]">
+          <div className="neon-glow-card w-full max-w-md space-y-4 rounded-2xl p-6 text-center">
+            <AlertTriangle className="mx-auto h-9 w-9 text-amber-400" />
+            <div>
+              <h2 className="font-display text-lg font-semibold text-white">
+                Unable to Open Admin Console
+              </h2>
+              <p className="mt-1.5 text-sm text-[#94A3B8]">{error}</p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => void load()}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#10B981] px-4 py-2 text-sm font-semibold text-[#04120B] hover:bg-[#34D399]"
+              >
+                <RefreshCw className="h-4 w-4" /> Retry Loading
+              </button>
+              <button
+                type="button"
+                onClick={onBackToClient}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-400/20 bg-[#10151D] px-4 py-2 text-sm font-medium text-slate-200 hover:border-[#34D399]/50"
+              >
+                <ArrowLeft className="h-4 w-4" /> My Bot
+              </button>
+              <button
+                type="button"
+                onClick={onLogout}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-400/20 px-4 py-2 text-sm font-medium text-slate-300 hover:text-white"
+              >
+                <LogOut className="h-4 w-4" /> Sign Out
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
     return <AdminWorkspaceSkeleton />;
   }
 
@@ -1012,7 +1055,7 @@ export default function AdminDashboard({
   };
 
   return (
-    <div className="relative min-h-screen overflow-x-clip bg-[#000000] pb-28 text-zinc-100 lg:pb-12">
+    <div className="relative min-h-screen overflow-x-clip bg-[#080B10] pb-28 text-zinc-100 lg:pb-12">
       {/* Subtle 3D Ultimate Bot Logo Ambient Backdrop */}
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
         <img
@@ -1021,18 +1064,18 @@ export default function AdminDashboard({
           decoding="async"
           className="h-full w-full object-cover object-center opacity-[0.07] mix-blend-screen"
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/85 to-black" />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#080B10]/75 via-[#080B10]/85 to-[#080B10]" />
       </div>
 
       {/* Slim Single-Row Frosted Command Header */}
       <header className="glass-panel pt-safe sticky top-0 z-30 border-x-0 border-t-0">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-2.5 sm:px-6">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2.5 px-3.5 py-2.5 sm:gap-4 sm:px-6">
           {/* Zone 1: Brand */}
           <div className="flex shrink-0 items-center gap-2.5">
             <img
               src="/icon.svg"
               alt="Ultimate Bot"
-              className="h-8 w-8 rounded-lg shadow-[0_0_16px_rgba(0,255,136,0.25)]"
+              className="h-8 w-8 rounded-lg shadow-[0_0_16px_rgba(16,185,129,0.25)]"
             />
             <span className="whitespace-nowrap font-display text-sm font-semibold tracking-tight text-white sm:text-base">
               Ultimate Bot Admin
@@ -1048,7 +1091,7 @@ export default function AdminDashboard({
                 onClick={() => setTab(t.key)}
                 className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                   tab === t.key
-                    ? 'bg-[#00FF88]/12 text-[#00FF88] ring-1 ring-[#00FF88]/35'
+                    ? 'bg-[#10B981]/12 text-[#34D399] ring-1 ring-[#10B981]/35'
                     : 'text-zinc-400 hover:bg-white/[0.04] hover:text-white'
                 }`}
               >
@@ -1071,7 +1114,7 @@ export default function AdminDashboard({
                 draftState === 'offline'
                   ? 'border-amber-500/40 bg-amber-950/30 text-amber-300'
                   : draftState === 'saving'
-                    ? 'border-[#00A3FF]/40 bg-[#00A3FF]/10 text-[#00A3FF]'
+                    ? 'border-[#38BDF8]/40 bg-[#38BDF8]/10 text-[#38BDF8]'
                     : 'border-white/10 bg-white/[0.03] text-zinc-400'
               }`}
               title="All admin drafts & offline changes autosave every 2 seconds"
@@ -1079,7 +1122,7 @@ export default function AdminDashboard({
               {draftState === 'offline' ? (
                 <Cloud className="h-3 w-3 text-amber-300" />
               ) : (
-                <CheckCircle2 className="h-3 w-3 text-[#00FF88]" />
+                <CheckCircle2 className="h-3 w-3 text-[#34D399]" />
               )}
               <span>{draftState === 'offline' ? 'Offline' : draftState === 'saving' ? 'Saving' : 'Synced'}</span>
             </span>
@@ -1089,14 +1132,14 @@ export default function AdminDashboard({
               onClick={() => void load()}
               disabled={refreshing}
               aria-label="Refresh admin data"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-zinc-300 hover:border-[#00FF88] hover:text-[#00FF88] disabled:opacity-60"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-zinc-300 hover:border-[#10B981] hover:text-[#34D399] disabled:opacity-60"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin text-[#00FF88]' : ''}`} />
+              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin text-[#34D399]' : ''}`} />
             </button>
             <button
               type="button"
               onClick={onBackToClient}
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/15 bg-black/50 px-2.5 text-xs text-zinc-200 hover:border-[#00FF88]"
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/15 bg-[#0D121A]/85 px-2.5 text-xs text-zinc-200 hover:border-[#10B981]"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">My Bot</span>
@@ -1114,14 +1157,14 @@ export default function AdminDashboard({
         </div>
       </header>
 
-      <main className="relative z-10 mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
+      <main className="relative z-10 mx-auto max-w-7xl space-y-5 p-3.5 sm:space-y-6 sm:p-6">
         {error && (
           <p className="rounded-xl border border-red-900/60 bg-red-950/35 px-4 py-3 text-xs text-red-400">
             {error}
           </p>
         )}
         {notice && (
-          <p className="rounded-xl border border-[#00FF88]/40 bg-[#00FF88]/10 px-4 py-3 text-xs text-[#00FF88]">
+          <p className="rounded-xl border border-[#10B981]/40 bg-[#10B981]/10 px-4 py-3 text-xs text-[#34D399]">
             {notice}
           </p>
         )}
@@ -1151,7 +1194,7 @@ export default function AdminDashboard({
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="submit"
-                  className="h-9 whitespace-nowrap rounded-xl bg-[#00FF88] px-3.5 text-xs font-semibold text-black hover:opacity-90"
+                  className="h-9 whitespace-nowrap rounded-xl bg-[#10B981] px-3.5 text-xs font-semibold text-[#04120B] hover:opacity-90"
                 >
                   Jump to Users
                 </button>
@@ -1161,7 +1204,7 @@ export default function AdminDashboard({
                     setShowAddProvider(true);
                     setTab('ai');
                   }}
-                  className="h-9 whitespace-nowrap rounded-xl border border-white/15 bg-black/50 px-3 text-xs text-zinc-200 hover:border-[#00FF88]"
+                  className="h-9 whitespace-nowrap rounded-xl border border-white/15 bg-[#0D121A]/85 px-3 text-xs text-zinc-200 hover:border-[#10B981]"
                 >
                   + AI Key
                 </button>
@@ -1169,7 +1212,7 @@ export default function AdminDashboard({
                   type="button"
                   disabled={busyAction === 'pingFleet'}
                   onClick={() => void pingWorkerFleet()}
-                  className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/15 bg-black/50 px-3 text-xs text-zinc-200 hover:border-[#00FF88] disabled:opacity-50"
+                  className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/15 bg-[#0D121A]/85 px-3 text-xs text-zinc-200 hover:border-[#10B981] disabled:opacity-50"
                 >
                   {busyAction === 'pingFleet' && <Loader2 className="h-3 w-3 animate-spin" />}
                   Ping Fleet
@@ -1202,22 +1245,22 @@ export default function AdminDashboard({
                   setUserFilter(userCounts.error > 0 ? 'error' : 'connected');
                   setTab('users');
                 }}
-                className="neon-glow-card rounded-2xl p-4 text-left transition-colors hover:border-[#00FF88]/50"
+                className="neon-glow-card rounded-2xl p-4 text-left transition-colors hover:border-[#10B981]/50"
               >
                 <p className="text-xs text-zinc-400">WhatsApp Fleet</p>
-                <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#00FF88]">
+                <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#34D399]">
                   {data.deviceSummary?.connected ?? userCounts.connected}
                   <span className="ml-1.5 text-xs font-normal text-zinc-400">/ {data.deviceSummary?.total ?? data.customers.length}</span>
                 </p>
                 <div className="mt-1.5 flex h-1 overflow-hidden rounded-full bg-white/10">
                   <div
-                    className="bg-[#00FF88]"
+                    className="bg-[#10B981]"
                     style={{
                       width: `${Math.round(((data.deviceSummary?.connected ?? 0) / Math.max(1, data.customers.length)) * 100)}%`,
                     }}
                   />
                   <div
-                    className="bg-[#00A3FF]"
+                    className="bg-[#38BDF8]"
                     style={{
                       width: `${Math.round(((data.deviceSummary?.initializing ?? 0) / Math.max(1, data.customers.length)) * 100)}%`,
                     }}
@@ -1246,7 +1289,7 @@ export default function AdminDashboard({
                     providers · {data.models.filter((m) => m.enabled).length} models
                   </span>
                 </p>
-                <p className="mt-1 font-mono text-[11px] tabular-nums text-[#00A3FF]">
+                <p className="mt-1 font-mono text-[11px] tabular-nums text-[#38BDF8]">
                   {(data.aiUsageSummary?.totalTokens ?? 0).toLocaleString()} tokens processed
                 </p>
               </button>
@@ -1257,7 +1300,7 @@ export default function AdminDashboard({
                 className="glass-card rounded-2xl p-4 text-left transition-colors hover:border-white/25"
               >
                 <p className="text-xs text-zinc-400">M-Pesa Confirmed</p>
-                <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#00FF88]">
+                <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#34D399]">
                   KES {(data.paymentSummary?.totalConfirmedKes ?? 0).toLocaleString()}
                 </p>
                 <p className="mt-1 font-mono text-[11px] tabular-nums text-zinc-400">
@@ -1286,7 +1329,7 @@ export default function AdminDashboard({
                         setPaymentStatusFilter('PENDING');
                         setTab('billing');
                       }}
-                      className="rounded-lg border border-amber-400/40 bg-black/45 px-2.5 py-1 font-medium text-amber-200 hover:border-amber-300"
+                      className="rounded-lg border border-amber-400/40 bg-[#0D121A]/85 px-2.5 py-1 font-medium text-amber-200 hover:border-amber-300"
                     >
                       Review {data.paymentSummary?.pendingCount} Pending M-Pesa
                     </button>
@@ -1298,7 +1341,7 @@ export default function AdminDashboard({
                         setUserFilter('error');
                         setTab('users');
                       }}
-                      className="rounded-lg border border-red-400/40 bg-black/45 px-2.5 py-1 font-medium text-red-200 hover:border-red-300"
+                      className="rounded-lg border border-red-400/40 bg-[#0D121A]/85 px-2.5 py-1 font-medium text-red-200 hover:border-red-300"
                     >
                       Inspect {userCounts.error} Bot Error{userCounts.error === 1 ? '' : 's'}
                     </button>
@@ -1307,7 +1350,7 @@ export default function AdminDashboard({
                     <button
                       type="button"
                       onClick={() => setTab('engine')}
-                      className="rounded-lg border border-amber-400/40 bg-black/45 px-2.5 py-1 font-medium text-amber-200 hover:border-amber-300"
+                      className="rounded-lg border border-amber-400/40 bg-[#0D121A]/85 px-2.5 py-1 font-medium text-amber-200 hover:border-amber-300"
                     >
                       Check {data.failedMessages?.length} Failed Sends
                     </button>
@@ -1319,7 +1362,7 @@ export default function AdminDashboard({
                         setShowLipwaForm(true);
                         setTab('billing');
                       }}
-                      className="rounded-lg border border-amber-400/40 bg-black/45 px-2.5 py-1 font-medium text-amber-200 hover:border-amber-300"
+                      className="rounded-lg border border-amber-400/40 bg-[#0D121A]/85 px-2.5 py-1 font-medium text-amber-200 hover:border-amber-300"
                     >
                       Configure Lipwa M-Pesa
                     </button>
@@ -1328,7 +1371,7 @@ export default function AdminDashboard({
                     <button
                       type="button"
                       onClick={() => setTab('engine')}
-                      className="rounded-lg border border-amber-400/40 bg-black/45 px-2.5 py-1 font-medium text-amber-200 hover:border-amber-300"
+                      className="rounded-lg border border-amber-400/40 bg-[#0D121A]/85 px-2.5 py-1 font-medium text-amber-200 hover:border-amber-300"
                     >
                       Connect Worker URL
                     </button>
@@ -1368,26 +1411,26 @@ export default function AdminDashboard({
                 <div className="mt-3 space-y-1.5 text-xs text-zinc-400">
                   <div className="flex justify-between">
                     <span>WhatsApp Engine</span>
-                    <span className="font-mono text-[#00FF88]">
+                    <span className="font-mono text-[#34D399]">
                       {(data.engineStatus?.mode || 'built-in').replace('_', ' ').toUpperCase()}
                       {data.engineStatus?.workerVersion ? ` v${data.engineStatus.workerVersion}` : ''}
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span>Worker Heartbeat</span>
-                    <span className={`font-mono ${data.workerHeartbeat?.alive ? 'text-[#00FF88]' : 'text-zinc-400'}`}>
+                    <span className={`font-mono ${data.workerHeartbeat?.alive ? 'text-[#34D399]' : 'text-zinc-400'}`}>
                       {data.workerHeartbeat?.alive ? `ALIVE (${data.workerHeartbeat.activeSessions} sockets)` : 'STANDBY'}
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span>Worker Capabilities</span>
-                    <span className="font-mono tabular-nums text-[#00A3FF]">
+                    <span className="font-mono tabular-nums text-[#38BDF8]">
                       {supportedCapabilitiesCount}/{resolvedCapabilities.length} active
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span>Lipwa M-Pesa</span>
-                    <span className={`font-mono ${data.lipwa.configured ? 'text-[#00FF88]' : 'text-amber-300'}`}>
+                    <span className={`font-mono ${data.lipwa.configured ? 'text-[#34D399]' : 'text-amber-300'}`}>
                       {data.lipwa.configured ? 'ACTIVE' : 'NEEDS SETUP'}
                     </span>
                   </div>
@@ -1403,7 +1446,7 @@ export default function AdminDashboard({
                       setShowAddProvider(true);
                       setTab('ai');
                     }}
-                    className="rounded-lg border border-white/10 bg-black/50 py-1.5 text-xs text-zinc-200 hover:border-[#00FF88]"
+                    className="rounded-lg border border-white/10 bg-[#0D121A]/85 py-1.5 text-xs text-zinc-200 hover:border-[#10B981]"
                   >
                     + Add AI Key
                   </button>
@@ -1413,7 +1456,7 @@ export default function AdminDashboard({
                       setPaymentStatusFilter('PENDING');
                       setTab('billing');
                     }}
-                    className="rounded-lg border border-white/10 bg-black/50 py-1.5 text-xs text-zinc-200 hover:border-[#00FF88]"
+                    className="rounded-lg border border-white/10 bg-[#0D121A]/85 py-1.5 text-xs text-zinc-200 hover:border-[#10B981]"
                   >
                     Pending M-Pesa
                   </button>
@@ -1421,7 +1464,7 @@ export default function AdminDashboard({
                     type="button"
                     disabled={busyAction === 'pingWorker'}
                     onClick={() => void checkEngineStatus()}
-                    className="inline-flex items-center justify-center gap-1 rounded-lg border border-white/10 bg-black/50 py-1.5 text-xs text-zinc-200 hover:border-[#00FF88] disabled:opacity-50"
+                    className="inline-flex items-center justify-center gap-1 rounded-lg border border-white/10 bg-[#0D121A]/85 py-1.5 text-xs text-zinc-200 hover:border-[#10B981] disabled:opacity-50"
                   >
                     {busyAction === 'pingWorker' && <Loader2 className="h-3 w-3 animate-spin" />}
                     Ping Worker
@@ -1429,7 +1472,7 @@ export default function AdminDashboard({
                   <button
                     type="button"
                     onClick={exportUsersCsv}
-                    className="rounded-lg border border-white/10 bg-black/50 py-1.5 text-xs text-zinc-200 hover:border-[#00FF88]"
+                    className="rounded-lg border border-white/10 bg-[#0D121A]/85 py-1.5 text-xs text-zinc-200 hover:border-[#10B981]"
                   >
                     Export Users CSV
                   </button>
@@ -1442,12 +1485,12 @@ export default function AdminDashboard({
               <section className="glass-card rounded-2xl p-5">
                 <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
                   <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-white">
-                    <Activity className="h-4 w-4 text-[#00FF88]" /> Audit Trail
+                    <Activity className="h-4 w-4 text-[#34D399]" /> Audit Trail
                   </h2>
                   <button
                     type="button"
                     onClick={() => setTab('engine')}
-                    className="text-xs text-[#00FF88] hover:underline"
+                    className="text-xs text-[#34D399] hover:underline"
                   >
                     Inspect all
                   </button>
@@ -1467,16 +1510,16 @@ export default function AdminDashboard({
               <section className="glass-card rounded-2xl p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
                   <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-white">
-                    <Send className="h-4 w-4 text-[#00A3FF]" /> Live WhatsApp Stream
+                    <Send className="h-4 w-4 text-[#38BDF8]" /> Live WhatsApp Stream
                   </h2>
-                  <div className="flex items-center gap-1 rounded-lg bg-black/60 p-0.5 text-[11px]">
+                  <div className="flex items-center gap-1 rounded-lg bg-[#0D121A]/85 p-0.5 text-[11px]">
                     {(['all', 'inbound', 'outbound'] as const).map((dir) => (
                       <button
                         key={dir}
                         type="button"
                         onClick={() => setMsgDirFilter(dir)}
                         className={`rounded-md px-2 py-0.5 capitalize transition-colors ${
-                          msgDirFilter === dir ? 'bg-[#00FF88] font-semibold text-black' : 'text-zinc-400 hover:text-white'
+                          msgDirFilter === dir ? 'bg-[#10B981] font-semibold text-[#04120B]' : 'text-zinc-400 hover:text-white'
                         }`}
                       >
                         {dir}
@@ -1496,7 +1539,7 @@ export default function AdminDashboard({
                           </span>
                           <span
                             className={`shrink-0 font-mono text-[10px] uppercase ${
-                              m.direction === 'inbound' ? 'text-[#00A3FF]' : 'text-[#00FF88]'
+                              m.direction === 'inbound' ? 'text-[#38BDF8]' : 'text-[#34D399]'
                             }`}
                           >
                             {m.direction} · {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -1519,7 +1562,7 @@ export default function AdminDashboard({
               <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/10 pb-3">
                 <div>
                   <h2 className="flex items-center gap-2 font-display text-base font-semibold text-white">
-                    <Cpu className="h-4 w-4 text-[#00FF88]" /> AI Chatbots &amp; OpenRouter Pool ({data.providers.length})
+                    <Cpu className="h-4 w-4 text-[#34D399]" /> AI Chatbots &amp; OpenRouter Pool ({data.providers.length})
                   </h2>
                   <p className="mt-1 text-xs text-zinc-400">
                     Active keys run simultaneously with round-robin balancing and instant failover.
@@ -1530,7 +1573,7 @@ export default function AdminDashboard({
                     type="button"
                     disabled={importingEnv}
                     onClick={() => void importEnvProviders()}
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-white/15 bg-black/50 px-3 py-1.5 text-[11px] font-medium text-zinc-300 transition-colors hover:border-[#00FF88]/50 hover:text-[#00FF88] disabled:opacity-50"
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-white/15 bg-[#0D121A]/85 px-3 py-1.5 text-[11px] font-medium text-zinc-300 transition-colors hover:border-[#10B981]/50 hover:text-[#34D399] disabled:opacity-50"
                   >
                     {importingEnv ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <DownloadCloud className="h-3.5 w-3.5" />}
                     {importingEnv ? 'Checking .env...' : 'Sync .env'}
@@ -1538,7 +1581,7 @@ export default function AdminDashboard({
                   <button
                     type="button"
                     onClick={() => setShowAddProvider((v) => !v)}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#00FF88] px-3 py-1.5 text-[11px] font-semibold text-black"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#10B981] px-3 py-1.5 text-[11px] font-semibold text-[#04120B]"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     {showAddProvider ? 'Hide Form' : 'Add AI Key'}
@@ -1547,7 +1590,7 @@ export default function AdminDashboard({
               </div>
 
               {showAddProvider && (
-                <form onSubmit={addProvider} className="grid gap-3 rounded-xl border border-white/10 bg-black/40 p-3.5 sm:grid-cols-2">
+                <form onSubmit={addProvider} className="grid gap-3 rounded-xl border border-white/10 bg-[#0D121A]/85 p-3.5 sm:grid-cols-2">
                   <select
                     value={providerType}
                     onChange={(e) => onPresetChange(e.target.value)}
@@ -1610,8 +1653,8 @@ export default function AdminDashboard({
                           onClick={() => setDefaultModel(slug)}
                           className={`rounded-lg px-2 py-0.5 font-mono text-[10px] transition-colors ${
                             defaultModel === slug
-                              ? 'bg-[#00FF88] font-semibold text-black'
-                              : 'border border-white/10 bg-black/50 text-zinc-300 hover:border-[#00FF88]/50'
+                              ? 'bg-[#10B981] font-semibold text-[#04120B]'
+                              : 'border border-white/10 bg-[#0D121A]/85 text-zinc-300 hover:border-[#10B981]/50'
                           }`}
                         >
                           {slug}
@@ -1623,7 +1666,7 @@ export default function AdminDashboard({
                   <button
                     type="submit"
                     disabled={addingProvider}
-                    className="neon-glow-btn inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#00FF88] py-2.5 text-xs font-semibold text-black sm:col-span-2 disabled:opacity-50"
+                    className="neon-glow-btn inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#10B981] py-2.5 text-xs font-semibold text-[#04120B] sm:col-span-2 disabled:opacity-50"
                   >
                     {addingProvider ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
                     {addingProvider ? 'Adding & Syncing...' : 'Add AI Provider'}
@@ -1638,7 +1681,7 @@ export default function AdminDashboard({
                   data.providers.map((p) => (
                     <div
                       key={p.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/50 px-3.5 py-3 text-xs"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#0D121A]/85 px-3.5 py-3 text-xs"
                     >
                       <div className="min-w-0">
                         <p className="font-semibold text-white">
@@ -1653,7 +1696,7 @@ export default function AdminDashboard({
                           type="button"
                           disabled={busyAction === `test:${p.id}`}
                           onClick={() => void testProvider(p.id, p.name)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1 text-[11px] text-[#00A3FF] hover:border-[#00A3FF] disabled:opacity-50"
+                          className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1 text-[11px] text-[#38BDF8] hover:border-[#38BDF8] disabled:opacity-50"
                         >
                           {busyAction === `test:${p.id}` ? <Loader2 className="h-3 w-3 animate-spin" /> : <Zap className="h-3 w-3" />}
                           Test
@@ -1662,7 +1705,7 @@ export default function AdminDashboard({
                           type="button"
                           disabled={busyAction === `sync:${p.id}`}
                           onClick={() => void syncProvider(p.id, p.name)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1 text-[11px] text-zinc-200 hover:border-[#00FF88] disabled:opacity-50"
+                          className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1 text-[11px] text-zinc-200 hover:border-[#10B981] disabled:opacity-50"
                         >
                           <RefreshCw className={`h-3 w-3 ${busyAction === `sync:${p.id}` ? 'animate-spin' : ''}`} />
                           Sync
@@ -1672,7 +1715,7 @@ export default function AdminDashboard({
                           disabled={busyAction === `toggle_provider:${p.id}`}
                           onClick={() => void toggleProvider(p.id, !p.enabled)}
                           className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold disabled:opacity-50 ${
-                            p.enabled ? 'bg-[#00FF88] text-black' : 'border border-white/15 text-zinc-400'
+                            p.enabled ? 'bg-[#10B981] text-[#04120B]' : 'border border-white/15 text-zinc-400'
                           }`}
                         >
                           {p.enabled ? 'Active' : 'Paused'}
@@ -1731,21 +1774,21 @@ export default function AdminDashboard({
                 <button
                   type="submit"
                   disabled={addingModel || !customModelSlug.trim()}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#00FF88]/40 bg-[#00FF88]/10 px-3 py-1.5 text-xs font-semibold text-[#00FF88] hover:bg-[#00FF88] hover:text-black disabled:opacity-40"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#10B981]/40 bg-[#10B981]/10 px-3 py-1.5 text-xs font-semibold text-[#34D399] hover:bg-[#10B981] hover:text-[#04120B] disabled:opacity-40"
                 >
                   <Plus className="h-3.5 w-3.5" /> {addingModel ? 'Adding...' : 'Add Model'}
                 </button>
               </form>
 
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1 rounded-lg bg-black/60 p-0.5 text-[11px]">
+                <div className="flex items-center gap-1 rounded-lg bg-[#0D121A]/85 p-0.5 text-[11px]">
                   {(['all', 'enabled', 'disabled'] as const).map((mf) => (
                     <button
                       key={mf}
                       type="button"
                       onClick={() => setModelFilter(mf)}
                       className={`rounded-md px-2 py-0.5 capitalize transition-colors ${
-                        modelFilter === mf ? 'bg-[#00FF88] font-semibold text-black' : 'text-zinc-400 hover:text-white'
+                        modelFilter === mf ? 'bg-[#10B981] font-semibold text-[#04120B]' : 'text-zinc-400 hover:text-white'
                       }`}
                     >
                       {mf}
@@ -1757,7 +1800,7 @@ export default function AdminDashboard({
                 </span>
               </div>
 
-              <div className="max-h-[380px] divide-y divide-white/[0.06] overflow-y-auto rounded-xl border border-white/10 bg-black/45">
+              <div className="max-h-[380px] divide-y divide-white/[0.06] overflow-y-auto rounded-xl border border-white/10 bg-[#0D121A]/85">
                 {filteredModels.length === 0 ? (
                   <p className="p-4 text-xs text-zinc-500">No models matching filter.</p>
                 ) : (
@@ -1780,7 +1823,7 @@ export default function AdminDashboard({
                           }
                           className={`rounded px-2 py-0.5 text-[11px] disabled:opacity-50 ${
                             m.isDefault
-                              ? 'border border-[#00FF88]/50 text-[#00FF88]'
+                              ? 'border border-[#10B981]/50 text-[#34D399]'
                               : 'border border-white/10 text-zinc-400 hover:text-white'
                           }`}
                         >
@@ -1797,7 +1840,7 @@ export default function AdminDashboard({
                             )
                           }
                           className={`rounded px-2 py-0.5 text-[11px] font-semibold disabled:opacity-50 ${
-                            m.enabled ? 'bg-[#00FF88] text-black' : 'border border-white/15 text-zinc-500'
+                            m.enabled ? 'bg-[#10B981] text-[#04120B]' : 'border border-white/15 text-zinc-500'
                           }`}
                         >
                           {m.enabled ? 'On' : 'Off'}
@@ -1814,7 +1857,7 @@ export default function AdminDashboard({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="flex items-center gap-2 font-display text-base font-semibold text-white">
-                    <Sparkles className="h-4 w-4 text-[#00FF88]" /> Admin Signature Vibe &amp; Music Studio (Private to Admin)
+                    <Sparkles className="h-4 w-4 text-[#34D399]" /> Admin Signature Vibe &amp; Music Studio (Private to Admin)
                   </h2>
                   <p className="mt-0.5 text-xs text-zinc-400">
                     Admin-only Kraff, 999 WRLD, and artist voice controls.
@@ -1822,14 +1865,14 @@ export default function AdminDashboard({
                 </div>
                 <div className="flex items-center gap-2">
                   {data.adminBotPersonality && (
-                    <span className="rounded-lg border border-[#00FF88]/30 bg-[#00FF88]/10 px-2.5 py-1 font-mono text-[11px] text-[#00FF88]">
+                    <span className="rounded-lg border border-[#10B981]/30 bg-[#10B981]/10 px-2.5 py-1 font-mono text-[11px] text-[#34D399]">
                       Active: {data.adminBotPersonality.personaPreset}
                     </span>
                   )}
                   <button
                     type="button"
                     onClick={() => setShowAdminVibe((v) => !v)}
-                    className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-black/50 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-[#00FF88]"
+                    className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-[#0D121A]/85 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-[#10B981]"
                   >
                     {showAdminVibe ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
                     {showAdminVibe ? 'Hide Studio' : 'Open Studio'}
@@ -1851,10 +1894,10 @@ export default function AdminDashboard({
                       className={`rounded-xl p-3.5 text-left transition-all disabled:opacity-50 ${
                         isCurrent
                           ? 'neon-glow-card'
-                          : 'border border-white/10 bg-black/45 hover:border-[#00FF88]/40'
+                          : 'border border-white/10 bg-[#0D121A]/85 hover:border-[#10B981]/40'
                       }`}
                     >
-                      <p className={`text-xs font-semibold ${isCurrent ? 'text-[#00FF88]' : 'text-white'}`}>
+                      <p className={`text-xs font-semibold ${isCurrent ? 'text-[#34D399]' : 'text-white'}`}>
                         {preset.name}
                       </p>
                       <p className="mt-1 text-[11px] leading-relaxed text-zinc-400">{preset.tagline}</p>
@@ -1866,7 +1909,7 @@ export default function AdminDashboard({
               <div className="grid gap-4 border-t border-white/10 pt-4 lg:grid-cols-12">
                 <div className="space-y-3 lg:col-span-7">
                   <p className="flex items-center gap-2 text-xs font-semibold text-white">
-                    <Music className="h-3.5 w-3.5 text-[#00FF88]" /> Admin Sound &amp; Artist Mix
+                    <Music className="h-3.5 w-3.5 text-[#34D399]" /> Admin Sound &amp; Artist Mix
                   </p>
                   <div className="flex flex-wrap gap-2">
                     {ADMIN_MUSIC_SOUNDS.map((sound) => {
@@ -1882,8 +1925,8 @@ export default function AdminDashboard({
                           }
                           className={`rounded-xl px-3 py-1.5 text-xs transition-all ${
                             picked
-                              ? 'bg-[#00FF88] font-semibold text-black'
-                              : 'border border-white/10 bg-black/50 text-zinc-300 hover:border-[#00FF88]/40'
+                              ? 'bg-[#10B981] font-semibold text-[#04120B]'
+                              : 'border border-white/10 bg-[#0D121A]/85 text-zinc-300 hover:border-[#10B981]/40'
                           }`}
                         >
                           {sound}
@@ -1895,7 +1938,7 @@ export default function AdminDashboard({
                     type="button"
                     disabled={adminVibeBusy || adminMusicPicks.length === 0}
                     onClick={() => void calibrateAdminSoundPersona()}
-                    className="inline-flex items-center gap-2 rounded-xl border border-[#00FF88]/40 bg-[#00FF88]/10 px-4 py-2 text-xs font-semibold text-[#00FF88] hover:bg-[#00FF88] hover:text-black disabled:opacity-50"
+                    className="inline-flex items-center gap-2 rounded-xl border border-[#10B981]/40 bg-[#10B981]/10 px-4 py-2 text-xs font-semibold text-[#34D399] hover:bg-[#10B981] hover:text-[#04120B] disabled:opacity-50"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
                     {adminVibeBusy ? 'Updating...' : 'Apply Music Mix to Admin Bot'}
@@ -1914,13 +1957,13 @@ export default function AdminDashboard({
                     <button
                       type="submit"
                       disabled={adminVibeBusy || !adminTestMsg.trim()}
-                      className="rounded-xl bg-[#00FF88] px-3.5 py-2 text-xs font-semibold text-black disabled:opacity-40"
+                      className="rounded-xl bg-[#10B981] px-3.5 py-2 text-xs font-semibold text-[#04120B] disabled:opacity-40"
                     >
                       Test
                     </button>
                   </div>
                   {adminTestReply && (
-                    <div className="rounded-xl border border-white/10 bg-black/55 p-3 text-xs leading-relaxed text-zinc-200">
+                    <div className="rounded-xl border border-white/10 bg-[#0D121A]/85 p-3 text-xs leading-relaxed text-zinc-200">
                       {adminTestReply}
                     </div>
                   )}
@@ -1967,7 +2010,7 @@ export default function AdminDashboard({
                 <button
                   type="button"
                   onClick={exportUsersCsv}
-                  className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/15 bg-black/50 px-3 text-xs text-zinc-200 hover:border-[#00FF88] hover:text-[#00FF88]"
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/15 bg-[#0D121A]/85 px-3 text-xs text-zinc-200 hover:border-[#10B981] hover:text-[#34D399]"
                 >
                   <Download className="h-3.5 w-3.5" /> CSV
                 </button>
@@ -1991,8 +2034,8 @@ export default function AdminDashboard({
                   onClick={() => setUserFilter(f.id)}
                   className={`whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-medium tabular-nums transition-colors ${
                     userFilter === f.id
-                      ? 'bg-[#00FF88] font-semibold text-black'
-                      : 'border border-white/10 bg-black/45 text-zinc-400 hover:text-white'
+                      ? 'bg-[#10B981] font-semibold text-[#04120B]'
+                      : 'border border-white/10 bg-[#0D121A]/85 text-zinc-400 hover:text-white'
                   }`}
                 >
                   {f.label}
@@ -2000,7 +2043,7 @@ export default function AdminDashboard({
               ))}
             </div>
 
-            <div className="mt-3 overflow-x-auto rounded-xl border border-white/10 bg-black/40">
+            <div className="mt-3 overflow-x-auto rounded-xl border border-white/10 bg-[#0D121A]/85">
               {filteredCustomers.length === 0 ? (
                 <p className="p-6 text-center text-xs text-zinc-500">No users matching current search or filter.</p>
               ) : (
@@ -2031,13 +2074,13 @@ export default function AdminDashboard({
                               <div className="flex items-center gap-1.5 truncate">
                                 <span className="truncate">{c.phone ? `+${c.phone}` : c.email || c.fullName}</span>
                                 {c.role === 'admin' && (
-                                  <span className="shrink-0 text-[10px] font-semibold text-[#00A3FF]">ADMIN</span>
+                                  <span className="shrink-0 text-[10px] font-semibold text-[#38BDF8]">ADMIN</span>
                                 )}
                               </div>
                             </td>
 
                             <td className="px-2.5 py-1.5 align-middle whitespace-nowrap font-mono text-[11px]">
-                              <span className={c.status === 'active' ? 'text-[#00FF88]' : 'text-red-400'}>
+                              <span className={c.status === 'active' ? 'text-[#34D399]' : 'text-red-400'}>
                                 {c.status}
                               </span>
                             </td>
@@ -2049,7 +2092,7 @@ export default function AdminDashboard({
                               <span
                                 className={
                                   c.botStatus === 'connected'
-                                    ? 'text-[#00FF88]'
+                                    ? 'text-[#34D399]'
                                     : c.botStatus === 'error'
                                       ? 'text-red-400'
                                       : c.botStatus === 'reconnecting'
@@ -2084,7 +2127,7 @@ export default function AdminDashboard({
                                       `+7d:${c.id}`
                                     )
                                   }
-                                  className="inline-flex h-6 items-center gap-1 rounded border border-white/15 px-1.5 font-mono text-[11px] text-[#00FF88] hover:border-[#00FF88]/50 disabled:opacity-50"
+                                  className="inline-flex h-6 items-center gap-1 rounded border border-white/15 px-1.5 font-mono text-[11px] text-[#34D399] hover:border-[#10B981]/50 disabled:opacity-50"
                                 >
                                   {busyAction === `+7d:${c.id}` ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : '+7d'}
                                 </button>
@@ -2098,7 +2141,7 @@ export default function AdminDashboard({
                                       `+30d:${c.id}`
                                     )
                                   }
-                                  className="inline-flex h-6 items-center gap-1 rounded border border-white/15 px-1.5 font-mono text-[11px] text-[#00FF88] hover:border-[#00FF88]/50 disabled:opacity-50"
+                                  className="inline-flex h-6 items-center gap-1 rounded border border-white/15 px-1.5 font-mono text-[11px] text-[#34D399] hover:border-[#10B981]/50 disabled:opacity-50"
                                 >
                                   {busyAction === `+30d:${c.id}` ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : '+30d'}
                                 </button>
@@ -2112,7 +2155,7 @@ export default function AdminDashboard({
                                       `reconnect:${c.id}`
                                     )
                                   }
-                                  className="inline-flex h-6 items-center gap-1 rounded border border-white/15 px-2 text-[11px] text-[#00A3FF] hover:border-[#00A3FF]/50 disabled:opacity-50"
+                                  className="inline-flex h-6 items-center gap-1 rounded border border-white/15 px-2 text-[11px] text-[#38BDF8] hover:border-[#38BDF8]/50 disabled:opacity-50"
                                 >
                                   {busyAction === `reconnect:${c.id}` && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
                                   Reconnect
@@ -2122,7 +2165,7 @@ export default function AdminDashboard({
                                   onClick={() => setExpandedUserId(isExpanded ? null : c.id)}
                                   className={`inline-flex h-6 items-center gap-0.5 rounded border px-2 text-[11px] transition-colors ${
                                     isExpanded
-                                      ? 'border-[#00FF88] bg-[#00FF88]/15 text-[#00FF88]'
+                                      ? 'border-[#10B981] bg-[#10B981]/15 text-[#34D399]'
                                       : 'border-white/15 text-zinc-300 hover:border-white/35'
                                   }`}
                                 >
@@ -2172,7 +2215,7 @@ export default function AdminDashboard({
                                           `assign:${c.id}`
                                         )
                                       }
-                                      className="inline-flex h-7 items-center gap-1 rounded-md border border-[#00FF88]/40 px-2.5 text-[11px] font-medium text-[#00FF88] hover:bg-[#00FF88] hover:text-black disabled:opacity-50"
+                                      className="inline-flex h-7 items-center gap-1 rounded-md border border-[#10B981]/40 px-2.5 text-[11px] font-medium text-[#34D399] hover:bg-[#10B981] hover:text-[#04120B] disabled:opacity-50"
                                     >
                                       {busyAction === `assign:${c.id}` && <Loader2 className="h-3 w-3 animate-spin" />}
                                       Assign Plan
@@ -2273,11 +2316,11 @@ export default function AdminDashboard({
                 <div className="flex flex-wrap items-start justify-between gap-2 border-b border-white/10 pb-3">
                   <div>
                     <h2 className="flex items-center gap-2 font-display text-base font-semibold text-white">
-                      <CreditCard className="h-4 w-4 text-[#00FF88]" /> Lipwa M-Pesa Configuration
+                      <CreditCard className="h-4 w-4 text-[#34D399]" /> Lipwa M-Pesa Configuration
                     </h2>
                     <p className="mt-1 text-xs text-zinc-400">
                       Status:{' '}
-                      <span className={data.lipwa.configured ? 'text-[#00FF88]' : 'text-amber-300'}>
+                      <span className={data.lipwa.configured ? 'text-[#34D399]' : 'text-amber-300'}>
                         {data.lipwa.configured ? `Active (${data.lipwa.channelId})` : 'Not configured yet'}
                       </span>
                     </p>
@@ -2285,14 +2328,14 @@ export default function AdminDashboard({
                   <button
                     type="button"
                     onClick={() => setShowLipwaForm((v) => !v)}
-                    className="rounded-lg border border-white/15 bg-black/50 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-[#00FF88]"
+                    className="rounded-lg border border-white/15 bg-[#0D121A]/85 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-[#10B981]"
                   >
                     {showLipwaForm ? 'Hide Credentials' : data.lipwa.configured ? 'Update Credentials' : 'Setup'}
                   </button>
                 </div>
 
                 {showLipwaForm && (
-                  <form onSubmit={saveLipwa} className="space-y-3 rounded-xl border border-white/10 bg-black/40 p-3.5">
+                  <form onSubmit={saveLipwa} className="space-y-3 rounded-xl border border-white/10 bg-[#0D121A]/85 p-3.5">
                     <input
                       type="email"
                       required
@@ -2319,7 +2362,7 @@ export default function AdminDashboard({
                     <button
                       type="submit"
                       disabled={savingLipwa}
-                      className="neon-glow-btn inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#00FF88] py-2.5 text-xs font-semibold text-black disabled:opacity-50"
+                      className="neon-glow-btn inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#10B981] py-2.5 text-xs font-semibold text-[#04120B] disabled:opacity-50"
                     >
                       {savingLipwa && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                       {savingLipwa ? 'Verifying with Lipwa...' : 'Verify & Save Lipwa'}
@@ -2352,7 +2395,7 @@ export default function AdminDashboard({
                   <button
                     type="submit"
                     disabled={sendingTestStk || !data.lipwa.configured}
-                    className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#00FF88]/40 bg-black/50 py-2 text-sm font-semibold text-[#00FF88] hover:bg-[#00FF88] hover:text-black disabled:opacity-40"
+                    className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#10B981]/40 bg-[#0D121A]/85 py-2 text-sm font-semibold text-[#34D399] hover:bg-[#10B981] hover:text-[#04120B] disabled:opacity-40"
                   >
                     {sendingTestStk ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
                     {sendingTestStk ? 'Sending M-Pesa Prompt...' : 'Send M-Pesa Test Prompt'}
@@ -2374,7 +2417,7 @@ export default function AdminDashboard({
                   <button
                     type="button"
                     onClick={() => setShowNewPlanForm((v) => !v)}
-                    className="inline-flex items-center gap-1 rounded-xl bg-[#00FF88] px-3 py-1.5 text-[11px] font-semibold text-black"
+                    className="inline-flex items-center gap-1 rounded-xl bg-[#10B981] px-3 py-1.5 text-[11px] font-semibold text-[#04120B]"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     {showNewPlanForm ? 'Cancel' : 'New Plan'}
@@ -2382,7 +2425,7 @@ export default function AdminDashboard({
                 </div>
 
                 {showNewPlanForm && (
-                  <form onSubmit={createPlan} className="grid gap-2.5 rounded-xl border border-white/10 bg-black/40 p-3.5 sm:grid-cols-2">
+                  <form onSubmit={createPlan} className="grid gap-2.5 rounded-xl border border-white/10 bg-[#0D121A]/85 p-3.5 sm:grid-cols-2">
                     <input
                       required
                       placeholder="Plan Name"
@@ -2426,7 +2469,7 @@ export default function AdminDashboard({
                     <button
                       type="submit"
                       disabled={busyAction === 'create_plan'}
-                      className="neon-glow-btn inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#00FF88] py-2 text-xs font-semibold text-black sm:col-span-2 disabled:opacity-50"
+                      className="neon-glow-btn inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#10B981] py-2 text-xs font-semibold text-[#04120B] sm:col-span-2 disabled:opacity-50"
                     >
                       {busyAction === 'create_plan' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                       {busyAction === 'create_plan' ? 'Creating...' : '+ Create Subscription Plan'}
@@ -2440,7 +2483,7 @@ export default function AdminDashboard({
                     return (
                       <div
                         key={pl.id}
-                        className="rounded-xl border border-white/10 bg-black/50 p-3.5 text-xs"
+                        className="rounded-xl border border-white/10 bg-[#0D121A]/85 p-3.5 text-xs"
                       >
                         {isEditing ? (
                           <div className="space-y-2.5">
@@ -2500,7 +2543,7 @@ export default function AdminDashboard({
                               <button
                                 type="button"
                                 onClick={() => void saveEditedPlan(pl.id)}
-                                className="inline-flex items-center gap-1 rounded-lg bg-[#00FF88] px-3 py-1 font-semibold text-black"
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#10B981] px-3 py-1 font-semibold text-[#04120B]"
                               >
                                 <Check className="h-3 w-3" /> Save
                               </button>
@@ -2511,7 +2554,7 @@ export default function AdminDashboard({
                             <div>
                               <p className="font-semibold text-white">
                                 {pl.name}{' '}
-                                <span className="font-mono text-[#00FF88]">
+                                <span className="font-mono text-[#34D399]">
                                   · KES {pl.priceKes.toLocaleString()}
                                 </span>{' '}
                                 <span className="font-mono text-zinc-500">
@@ -2527,7 +2570,7 @@ export default function AdminDashboard({
                                   setEditingPlanId(pl.id);
                                   setEditPlanDraft(pl);
                                 }}
-                                className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1 text-[11px] text-zinc-200 hover:border-[#00FF88]"
+                                className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1 text-[11px] text-zinc-200 hover:border-[#10B981]"
                               >
                                 <Edit3 className="h-3 w-3" /> Edit
                               </button>
@@ -2537,7 +2580,7 @@ export default function AdminDashboard({
                                   void runAction({ type: 'toggle_plan', planId: pl.id, active: !pl.active })
                                 }
                                 className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
-                                  pl.active ? 'bg-[#00FF88] text-black' : 'border border-white/15 text-zinc-400'
+                                  pl.active ? 'bg-[#10B981] text-[#04120B]' : 'border border-white/15 text-zinc-400'
                                 }`}
                               >
                                 {pl.active ? 'Active' : 'Hidden'}
@@ -2587,8 +2630,8 @@ export default function AdminDashboard({
                       onClick={() => setPaymentStatusFilter(st)}
                       className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors ${
                         paymentStatusFilter === st
-                          ? 'bg-[#00FF88] font-semibold text-black'
-                          : 'border border-white/10 bg-black/45 text-zinc-400 hover:text-white'
+                          ? 'bg-[#10B981] font-semibold text-[#04120B]'
+                          : 'border border-white/10 bg-[#0D121A]/85 text-zinc-400 hover:text-white'
                       }`}
                     >
                       {st === 'all' ? 'All' : st}
@@ -2596,7 +2639,7 @@ export default function AdminDashboard({
                   ))}
                 </div>
               </div>
-              <div className="mt-3 overflow-x-auto rounded-xl border border-white/10 bg-black/40">
+              <div className="mt-3 overflow-x-auto rounded-xl border border-white/10 bg-[#0D121A]/85">
                 {filteredPayments.length === 0 ? (
                   <p className="p-4 text-xs text-zinc-500">No payments matching filter.</p>
                 ) : (
@@ -2624,7 +2667,7 @@ export default function AdminDashboard({
                           </td>
                           <td
                             className={`px-2.5 py-1.5 font-mono text-[11px] font-semibold ${
-                              p.status === 'CONFIRMED' ? 'text-[#00FF88]' : 'text-amber-300'
+                              p.status === 'CONFIRMED' ? 'text-[#34D399]' : 'text-amber-300'
                             }`}
                           >
                             {p.status}
@@ -2644,7 +2687,7 @@ export default function AdminDashboard({
                                   type="button"
                                   disabled={busyAction === `confirm:${p.id}`}
                                   onClick={() => void confirmPayment(p.id)}
-                                  className="inline-flex h-6 items-center gap-1 rounded bg-[#00FF88] px-2 text-[11px] font-semibold text-black disabled:opacity-50"
+                                  className="inline-flex h-6 items-center gap-1 rounded bg-[#10B981] px-2 text-[11px] font-semibold text-[#04120B] disabled:opacity-50"
                                 >
                                   {busyAction === `confirm:${p.id}` && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
                                   Confirm
@@ -2670,7 +2713,7 @@ export default function AdminDashboard({
             <section className="neon-glow-card space-y-4 rounded-2xl p-6 lg:col-span-5">
               <div className="border-b border-white/10 pb-3">
                 <h2 className="flex items-center gap-2 font-display text-base font-semibold text-white">
-                  <Server className="h-4 w-4 text-[#00FF88]" /> WhatsApp Persistent Worker Engine
+                  <Server className="h-4 w-4 text-[#34D399]" /> WhatsApp Persistent Worker Engine
                 </h2>
                 <p className="mt-1 text-xs text-zinc-400">
                   Your web app and persistent <code className="text-zinc-200">/worker</code> share the same Neon
@@ -2679,10 +2722,10 @@ export default function AdminDashboard({
                 </p>
               </div>
 
-              <div className="space-y-1.5 rounded-xl border border-white/10 bg-black/50 p-3.5 text-xs">
+              <div className="space-y-1.5 rounded-xl border border-white/10 bg-[#0D121A]/85 p-3.5 text-xs">
                 <div className="flex justify-between">
                   <span className="text-zinc-400">Active Mode</span>
-                  <span className="font-mono font-semibold text-[#00FF88]">
+                  <span className="font-mono font-semibold text-[#34D399]">
                     {(data.engineStatus?.mode || 'built-in').replace('_', ' ').toUpperCase()}
                     {data.engineStatus?.workerVersion ? ` · v${data.engineStatus.workerVersion}` : ''}
                   </span>
@@ -2698,7 +2741,7 @@ export default function AdminDashboard({
                 {data.engineStatus?.workerDatabase && (
                   <div className="flex justify-between">
                     <span className="text-zinc-400">Worker Database</span>
-                    <span className="font-mono text-[#00FF88]">
+                    <span className="font-mono text-[#34D399]">
                       {data.engineStatus.workerDatabase.toUpperCase()}
                     </span>
                   </div>
@@ -2714,7 +2757,7 @@ export default function AdminDashboard({
                 <div className="flex justify-between">
                   <span className="text-zinc-400">Worker Heartbeat</span>
                   <span
-                    className={`font-mono ${data.workerHeartbeat?.alive ? 'text-[#00FF88]' : 'text-zinc-400'}`}
+                    className={`font-mono ${data.workerHeartbeat?.alive ? 'text-[#34D399]' : 'text-zinc-400'}`}
                   >
                     {data.workerHeartbeat?.alive
                       ? `ALIVE (${data.workerHeartbeat.activeSessions} sockets)`
@@ -2745,7 +2788,7 @@ export default function AdminDashboard({
                   <button
                     type="submit"
                     disabled={savingWorker}
-                    className="neon-glow-btn inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#00FF88] px-3 py-2 text-xs font-semibold text-black disabled:opacity-50"
+                    className="neon-glow-btn inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#10B981] px-3 py-2 text-xs font-semibold text-[#04120B] disabled:opacity-50"
                   >
                     {savingWorker && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                     {savingWorker ? 'Saving...' : 'Save Engine Setting'}
@@ -2754,7 +2797,7 @@ export default function AdminDashboard({
                     type="button"
                     disabled={busyAction === 'pingWorker'}
                     onClick={() => void checkEngineStatus()}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/50 px-3.5 py-2 text-xs font-semibold text-white hover:border-[#00FF88] disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#0D121A]/85 px-3.5 py-2 text-xs font-semibold text-white hover:border-[#10B981] disabled:opacity-50"
                   >
                     {busyAction === 'pingWorker' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                     Test Engine
@@ -2763,7 +2806,7 @@ export default function AdminDashboard({
                     type="button"
                     disabled={busyAction === 'pingFleet'}
                     onClick={() => void pingWorkerFleet()}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#00FF88]/40 bg-[#00FF88]/10 px-3.5 py-2 text-xs font-semibold text-[#00FF88] hover:bg-[#00FF88] hover:text-black disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#10B981]/40 bg-[#10B981]/10 px-3.5 py-2 text-xs font-semibold text-[#34D399] hover:bg-[#10B981] hover:text-[#04120B] disabled:opacity-50"
                   >
                     {busyAction === 'pingFleet' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                     Ping Fleet
@@ -2803,7 +2846,7 @@ export default function AdminDashboard({
             <section className="glass-card space-y-3 rounded-2xl p-5 lg:col-span-12">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
                 <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-white">
-                  <ShieldCheck className="h-4 w-4 text-[#00A3FF]" /> Dynamic Worker Capabilities ({supportedCapabilitiesCount}/{resolvedCapabilities.length} Active)
+                  <ShieldCheck className="h-4 w-4 text-[#38BDF8]" /> Dynamic Worker Capabilities ({supportedCapabilitiesCount}/{resolvedCapabilities.length} Active)
                 </h2>
                 <span className="text-xs text-zinc-400">
                   Auto-updates from worker /health capabilities (upgrade guide in WHATSAPPBOT_README.md §11–16)
@@ -2813,7 +2856,7 @@ export default function AdminDashboard({
                 {resolvedCapabilities.map((cap) => (
                   <div
                     key={cap.id}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-black/45 px-3 py-2 text-xs"
+                    className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#0D121A]/85 px-3 py-2 text-xs"
                   >
                     <div className="min-w-0">
                       <p className="truncate font-medium text-white">{cap.feature}</p>
@@ -2822,9 +2865,9 @@ export default function AdminDashboard({
                     <span
                       className={`shrink-0 font-mono text-[10px] font-semibold ${
                         cap.support === 'SUPPORTED'
-                          ? 'text-[#00FF88]'
+                          ? 'text-[#34D399]'
                           : cap.support === 'PARTIALLY_SUPPORTED'
-                            ? 'text-[#00A3FF]'
+                            ? 'text-[#38BDF8]'
                             : 'text-zinc-500'
                       }`}
                     >
@@ -2842,10 +2885,10 @@ export default function AdminDashboard({
                     {Object.entries(data.engineStatus.featureFlags).map(([flag, enabled]) => (
                       <div
                         key={flag}
-                        className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-black/45 px-2.5 py-1.5 text-[11px]"
+                        className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#0D121A]/85 px-2.5 py-1.5 text-[11px]"
                       >
                         <span className="truncate font-mono text-zinc-300">{flag}</span>
-                        <span className={`font-mono font-semibold ${enabled ? 'text-[#00FF88]' : 'text-zinc-500'}`}>
+                        <span className={`font-mono font-semibold ${enabled ? 'text-[#34D399]' : 'text-zinc-500'}`}>
                           {enabled ? 'ON' : 'OFF'}
                         </span>
                       </div>
@@ -2871,7 +2914,7 @@ export default function AdminDashboard({
                   {(data.failedMessages ?? []).map((fm) => (
                     <div
                       key={fm.id}
-                      className="rounded-xl border border-white/10 bg-black/50 p-3 text-xs"
+                      className="rounded-xl border border-white/10 bg-[#0D121A]/85 p-3 text-xs"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-mono font-semibold text-white">{fm.ownerLabel}</span>

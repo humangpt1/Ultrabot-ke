@@ -2,7 +2,7 @@ export function SkeletonBlock({ className = '' }: { className?: string }) {
   return (
     <div
       aria-hidden="true"
-      className={`animate-pulse rounded-lg bg-white/[0.06] ${className}`}
+      className={`animate-pulse rounded-lg bg-slate-700/35 ${className}`}
     />
   );
 }
@@ -13,7 +13,7 @@ export function CompactListSkeleton({ rows = 4 }: { rows?: number }) {
       {Array.from({ length: rows }).map((_, i) => (
         <div
           key={i}
-          className="flex items-center justify-between gap-3 rounded-lg border border-white/[0.06] bg-black/40 px-3 py-2.5"
+          className="flex items-center justify-between gap-3 rounded-lg border border-slate-400/10 bg-[#0D121A] px-3 py-2.5"
         >
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <SkeletonBlock className="h-4 w-28 shrink-0" />
@@ -29,11 +29,11 @@ export function CompactListSkeleton({ rows = 4 }: { rows?: number }) {
 export function CustomerWorkspaceSkeleton() {
   return (
     <div
-      className="flex min-h-screen flex-col bg-[#000000] text-zinc-100 lg:flex-row"
+      className="flex min-h-screen flex-col bg-[#080B10] text-[#F1F5F9] lg:flex-row"
       role="status"
       aria-label="Loading workspace"
     >
-      <aside className="hidden w-64 shrink-0 flex-col justify-between border-r border-white/10 bg-[#070a09] p-5 lg:flex">
+      <aside className="hidden w-64 shrink-0 flex-col justify-between border-r border-slate-400/15 bg-[#0C1118] p-5 lg:flex">
         <div className="space-y-6">
           <div className="flex items-center gap-3">
             <img src="/icon.svg" alt="Ultimate Bot" className="h-9 w-9 rounded-xl" />
@@ -48,35 +48,35 @@ export function CustomerWorkspaceSkeleton() {
             ))}
           </div>
         </div>
-        <div className="space-y-2.5 border-t border-white/10 pt-4">
+        <div className="space-y-2.5 border-t border-slate-400/15 pt-4">
           <SkeletonBlock className="h-4 w-32" />
           <SkeletonBlock className="h-8 w-full rounded-xl" />
         </div>
       </aside>
 
       <div className="min-w-0 flex-1">
-        <header className="flex items-center justify-between border-b border-white/10 bg-[#070a09]/90 px-4 py-3 sm:px-6 sm:py-4">
-          <SkeletonBlock className="h-5 w-40" />
+        <header className="pt-safe flex items-center justify-between border-b border-slate-400/15 bg-[#0C1118]/90 px-3.5 py-2.5 sm:px-6 sm:py-3.5">
+          <SkeletonBlock className="h-5 w-36" />
           <div className="flex items-center gap-2">
-            <SkeletonBlock className="h-7 w-24" />
-            <SkeletonBlock className="h-7 w-28" />
+            <SkeletonBlock className="h-8 w-20" />
+            <SkeletonBlock className="h-8 w-20" />
           </div>
         </header>
 
-        <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
+        <main className="mx-auto max-w-5xl space-y-5 p-3.5 sm:space-y-6 sm:p-6">
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="rounded-xl border border-white/10 bg-white/[0.02] p-3">
+              <div key={i} className="rounded-xl border border-slate-400/15 bg-[#10151D] p-3">
                 <SkeletonBlock className="h-3 w-20" />
                 <SkeletonBlock className="mt-2 h-4 w-28" />
               </div>
             ))}
           </div>
 
-          <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-6 space-y-4">
+          <div className="space-y-4 rounded-2xl border border-slate-400/15 bg-[#10151D] p-4 sm:p-6">
             <div className="flex items-center justify-between">
-              <SkeletonBlock className="h-5 w-48" />
-              <SkeletonBlock className="h-8 w-28" />
+              <SkeletonBlock className="h-5 w-44" />
+              <SkeletonBlock className="h-8 w-24" />
             </div>
             <CompactListSkeleton rows={4} />
           </div>
@@ -89,15 +89,15 @@ export function CustomerWorkspaceSkeleton() {
 export function AdminWorkspaceSkeleton() {
   return (
     <div
-      className="min-h-screen bg-[#000000] text-zinc-100"
+      className="min-h-screen bg-[#080B10] text-[#F1F5F9]"
       role="status"
       aria-label="Loading Admin Console"
     >
-      <header className="border-b border-white/10 bg-[#070a09]/90 px-4 py-2.5 sm:px-6">
+      <header className="pt-safe border-b border-slate-400/15 bg-[#0C1118]/90 px-3.5 py-2.5 sm:px-6">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
             <img src="/icon.svg" alt="Ultimate Bot" className="h-8 w-8 rounded-lg" />
-            <span className="font-display text-sm font-semibold text-white sm:text-base">
+            <span className="font-display text-sm font-semibold text-[#F1F5F9] sm:text-base">
               Ultimate Bot Admin
             </span>
           </div>
@@ -113,10 +113,10 @@ export function AdminWorkspaceSkeleton() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-5 p-4 sm:p-6">
-        <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+      <main className="mx-auto max-w-7xl space-y-5 p-3.5 sm:p-6">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className="rounded-2xl border border-white/10 bg-white/[0.02] p-4">
+            <div key={i} className="rounded-2xl border border-slate-400/15 bg-[#10151D] p-3.5 sm:p-4">
               <SkeletonBlock className="h-3 w-24" />
               <SkeletonBlock className="mt-2 h-7 w-20" />
               <SkeletonBlock className="mt-2 h-3 w-32" />
@@ -124,10 +124,10 @@ export function AdminWorkspaceSkeleton() {
           ))}
         </div>
 
-        <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-5 space-y-3">
+        <div className="space-y-3 rounded-2xl border border-slate-400/15 bg-[#10151D] p-4 sm:p-5">
           <div className="flex items-center justify-between gap-3">
             <SkeletonBlock className="h-5 w-44" />
-            <SkeletonBlock className="h-8 w-56" />
+            <SkeletonBlock className="h-8 w-44" />
           </div>
           <CompactListSkeleton rows={6} />
         </div>

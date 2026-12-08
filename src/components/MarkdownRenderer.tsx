@@ -41,7 +41,7 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
       nodes.push(
         <code
           key={`c-${keyCounter++}`}
-          className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[11px] text-[#00FF88]"
+          className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[11px] text-[#34D399]"
         >
           {token.slice(1, -1)}
         </code>
@@ -55,7 +55,7 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
           href={match[2]}
           target="_blank"
           rel="noopener noreferrer"
-          className="text-[#00A3FF] underline decoration-[#00A3FF]/50 underline-offset-2 hover:text-[#00FF88]"
+          className="text-[#38BDF8] underline decoration-[#38BDF8]/50 underline-offset-2 hover:text-[#34D399]"
         >
           {label}
         </a>
@@ -67,7 +67,7 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
           href={token}
           target="_blank"
           rel="noopener noreferrer"
-          className="break-all text-[#00A3FF] underline decoration-[#00A3FF]/50 underline-offset-2 hover:text-[#00FF88]"
+          className="break-all text-[#38BDF8] underline decoration-[#38BDF8]/50 underline-offset-2 hover:text-[#34D399]"
         >
           {token}
         </a>
@@ -106,7 +106,7 @@ function CodeBlock({ code, lang }: { code: string; lang: string }) {
         <button
           type="button"
           onClick={() => void handleCopy()}
-          className="inline-flex items-center gap-1 font-medium text-[#00FF88] hover:underline"
+          className="inline-flex items-center gap-1 font-medium text-[#34D399] hover:underline"
         >
           {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
           {copied ? 'Copied' : 'Copy'}
@@ -168,7 +168,7 @@ export default function MarkdownRenderer({
         level === 1
           ? 'mt-2 font-display text-sm font-semibold text-white'
           : level === 2
-            ? 'mt-1.5 font-display text-[13px] font-semibold text-[#00FF88]'
+            ? 'mt-1.5 font-display text-[13px] font-semibold text-[#34D399]'
             : 'mt-1 text-xs font-semibold text-white';
       blocks.push(
         <p key={`h-${blockKey++}`} className={cls}>
@@ -184,7 +184,7 @@ export default function MarkdownRenderer({
       blocks.push(
         <blockquote
           key={`bq-${blockKey++}`}
-          className="my-1.5 border-l-2 border-[#00FF88]/60 pl-3 text-zinc-300"
+          className="my-1.5 border-l-2 border-[#10B981]/60 pl-3 text-zinc-300"
         >
           {renderInlineMarkdown(line.trim().slice(2))}
         </blockquote>

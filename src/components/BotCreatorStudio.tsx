@@ -262,18 +262,18 @@ export default function BotCreatorStudio({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="flex items-center gap-2 font-display text-lg font-semibold text-white">
-              <Wand2 className="h-4 w-4 text-[#00FF88]" /> Guided AI Bot Creator
+              <Wand2 className="h-4 w-4 text-[#34D399]" /> Guided AI Bot Creator
             </h2>
             <p className="mt-0.5 text-sm text-zinc-400">
               Talk casually or paste existing notes — we organize the voice, rules, and traits into the live profile preview. Skip anything or finish anytime.
             </p>
           </div>
-          <div className="flex rounded-xl border border-white/10 bg-black/50 p-1 text-xs">
+          <div className="flex rounded-xl border border-white/10 bg-[#0D121A]/85 p-1 text-xs">
             <button
               type="button"
               onClick={() => setMode('chat')}
               className={`min-h-[38px] rounded-lg px-3.5 py-1.5 font-semibold transition-colors ${
-                mode === 'chat' ? 'bg-[#00FF88] text-black' : 'text-zinc-400 hover:text-white'
+                mode === 'chat' ? 'bg-[#10B981] text-[#04120B]' : 'text-zinc-400 hover:text-white'
               }`}
             >
               Create With AI
@@ -282,7 +282,7 @@ export default function BotCreatorStudio({
               type="button"
               onClick={() => setMode('material')}
               className={`min-h-[38px] rounded-lg px-3.5 py-1.5 font-semibold transition-colors ${
-                mode === 'material' ? 'bg-[#00FF88] text-black' : 'text-zinc-400 hover:text-white'
+                mode === 'material' ? 'bg-[#10B981] text-[#04120B]' : 'text-zinc-400 hover:text-white'
               }`}
             >
               Create From Material
@@ -312,7 +312,7 @@ export default function BotCreatorStudio({
                         'Suggest specific improvements to make this bot sound funnier, more memorable, and natural.'
                       )
                     }
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#00A3FF]/40 bg-[#00A3FF]/10 px-3 py-1 text-xs font-semibold text-[#00A3FF] hover:bg-[#00A3FF]/20 disabled:opacity-50"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#38BDF8]/40 bg-[#38BDF8]/10 px-3 py-1 text-xs font-semibold text-[#38BDF8] hover:bg-[#38BDF8]/20 disabled:opacity-50"
                   >
                     <Sparkles className="h-3.5 w-3.5" /> Suggest Improvements
                   </button>
@@ -335,8 +335,8 @@ export default function BotCreatorStudio({
                     <div
                       className={`max-w-[88%] rounded-2xl px-4 py-2.5 leading-relaxed ${
                         m.role === 'user'
-                          ? 'border border-[#00FF88]/40 bg-[#00FF88]/10 text-white'
-                          : 'border border-white/10 bg-black/60 text-zinc-200'
+                          ? 'border border-[#10B981]/40 bg-[#10B981]/10 text-white'
+                          : 'border border-white/10 bg-[#0D121A]/85 text-zinc-200'
                       }`}
                     >
                       <p className="whitespace-pre-wrap">{m.content}</p>
@@ -344,7 +344,7 @@ export default function BotCreatorStudio({
                   </div>
                 ))}
                 {sending && (
-                  <div className="flex items-center gap-2 text-xs text-[#00FF88]">
+                  <div className="flex items-center gap-2 text-xs text-[#34D399]">
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     <span>Updating your bot profile...</span>
                   </div>
@@ -359,7 +359,7 @@ export default function BotCreatorStudio({
                       type="button"
                       disabled={sending}
                       onClick={() => void sendCreatorMessage(sample)}
-                      className="rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-left text-xs text-zinc-300 transition-colors hover:border-[#00FF88]/50 hover:text-[#00FF88]"
+                      className="rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-left text-xs text-zinc-300 transition-colors hover:border-[#10B981]/50 hover:text-[#34D399]"
                     >
                       {sample.length > 52 ? `${sample.slice(0, 52)}…` : sample}
                     </button>
@@ -382,7 +382,7 @@ export default function BotCreatorStudio({
                   <button
                     type="submit"
                     disabled={sending || !input.trim()}
-                    className="neon-glow-btn inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-[#00FF88] px-4 py-2 text-sm font-semibold text-black disabled:opacity-40"
+                    className="neon-glow-btn inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-[#10B981] px-4 py-2 text-sm font-semibold text-[#04120B] disabled:opacity-40"
                   >
                     <Send className="h-4 w-4" />
                     <span>Send</span>
@@ -394,7 +394,7 @@ export default function BotCreatorStudio({
             <form onSubmit={handleExtractMaterial} className="space-y-4">
               <div className="border-b border-white/10 pb-3">
                 <h3 className="flex items-center gap-2 font-display text-sm font-semibold text-white">
-                  <FileText className="h-4 w-4 text-[#00A3FF]" /> Build From Existing Notes, FAQs &amp; Docs
+                  <FileText className="h-4 w-4 text-[#38BDF8]" /> Build From Existing Notes, FAQs &amp; Docs
                 </h3>
                 <p className="mt-1 text-xs text-zinc-400">
                   Paste a character bio, customer FAQ, or business guidelines. Uploaded Knowledge Base docs are kept strictly as reference material—never mixed with raw system overrides.
@@ -429,7 +429,7 @@ export default function BotCreatorStudio({
                   type="checkbox"
                   checked={includeDocs}
                   onChange={(e) => setIncludeDocs(e.target.checked)}
-                  className="accent-[#00FF88]"
+                  className="accent-[#10B981]"
                 />
                 <span>
                   Also inspect my {readyDocCount} ready Knowledge Base doc{readyDocCount === 1 ? '' : 's'} as read-only reference context
@@ -437,13 +437,13 @@ export default function BotCreatorStudio({
               </label>
 
               {materialSummary && (
-                <div className="space-y-2 rounded-xl border border-white/10 bg-black/55 p-3.5 text-xs">
-                  <p className="text-[#00FF88]">
+                <div className="space-y-2 rounded-xl border border-white/10 bg-[#0D121A]/85 p-3.5 text-xs">
+                  <p className="text-[#34D399]">
                     <span className="font-semibold">Trusted Instructions Extracted: </span>
                     {materialSummary.trustedSummary}
                   </p>
                   <p className="text-zinc-300">
-                    <span className="font-semibold text-[#00A3FF]">Reference Knowledge Boundary: </span>
+                    <span className="font-semibold text-[#38BDF8]">Reference Knowledge Boundary: </span>
                     {materialSummary.referenceSummary}
                   </p>
                 </div>
@@ -452,7 +452,7 @@ export default function BotCreatorStudio({
               <button
                 type="submit"
                 disabled={extractingMaterial || materialText.trim().length < 10}
-                className="neon-glow-btn inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#00FF88] px-5 py-2.5 text-sm font-semibold text-black disabled:opacity-45"
+                className="neon-glow-btn inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#10B981] px-5 py-2.5 text-sm font-semibold text-[#04120B] disabled:opacity-45"
               >
                 {extractingMaterial ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -476,7 +476,7 @@ export default function BotCreatorStudio({
               <button
                 type="button"
                 onClick={onGoToStudio}
-                className="text-xs font-semibold text-[#00A3FF] hover:underline"
+                className="text-xs font-semibold text-[#38BDF8] hover:underline"
               >
                 Open Full Mixer →
               </button>
@@ -577,9 +577,9 @@ export default function BotCreatorStudio({
             </div>
 
             {activeArchetypes.length > 0 && (
-              <div className="rounded-xl border border-white/10 bg-black/45 p-3 text-xs">
+              <div className="rounded-xl border border-white/10 bg-[#0D121A]/85 p-3 text-xs">
                 <p className="font-semibold text-zinc-300">Archetype Blend</p>
-                <p className="mt-1 font-mono tabular-nums text-[#00FF88]">
+                <p className="mt-1 font-mono tabular-nums text-[#34D399]">
                   {activeArchetypes
                     .slice(0, 4)
                     .map(([id, w]) => {
@@ -609,13 +609,13 @@ export default function BotCreatorStudio({
               placeholder="Optional version snapshot label (e.g. V1 Tech Buddy)"
               className="glass-input w-full rounded-xl px-3 py-2 text-xs text-white placeholder:text-zinc-600"
             />
-            {notice && <p className="text-xs text-[#00FF88]">{notice}</p>}
+            {notice && <p className="text-xs text-[#34D399]">{notice}</p>}
             {error && <p className="text-xs text-red-400">{error}</p>}
             <button
               type="button"
               disabled={applying}
               onClick={() => void handleApplyDraft()}
-              className="neon-glow-btn inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#00FF88] px-5 py-2.5 text-sm font-semibold text-black disabled:opacity-50"
+              className="neon-glow-btn inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#10B981] px-5 py-2.5 text-sm font-semibold text-[#04120B] disabled:opacity-50"
             >
               {applying ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
               <span>{applying ? 'Applying Bot...' : 'Save & Apply Bot Profile'}</span>

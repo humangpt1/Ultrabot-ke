@@ -252,13 +252,13 @@ export default function TrainingChatPanel({ onNotesOrConfigChanged }: TrainingCh
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="flex items-center gap-2 font-display text-lg font-semibold text-white">
-              <MessageSquarePlus className="h-4 w-4 text-[#00FF88]" /> Train Your Bot By Talking To It
+              <MessageSquarePlus className="h-4 w-4 text-[#34D399]" /> Train Your Bot By Talking To It
             </h2>
             <p className="mt-0.5 text-sm text-zinc-400">
               Coach your bot in plain conversation. Proposed updates show up for your approval before modifying live WhatsApp behaviour.
             </p>
           </div>
-          <span className="inline-flex items-center gap-1.5 font-mono text-xs text-[#00FF88]">
+          <span className="inline-flex items-center gap-1.5 font-mono text-xs text-[#34D399]">
             <ShieldCheck className="h-4 w-4" /> Isolated From Customer WhatsApp Chats
           </span>
         </div>
@@ -288,11 +288,11 @@ export default function TrainingChatPanel({ onNotesOrConfigChanged }: TrainingCh
           <div className="my-4 max-h-[420px] min-h-[260px] space-y-3 overflow-y-auto pr-1 text-sm">
             {loading ? (
               <div className="flex items-center gap-2 py-8 text-xs text-zinc-400">
-                <Loader2 className="h-4 w-4 animate-spin text-[#00FF88]" />
+                <Loader2 className="h-4 w-4 animate-spin text-[#34D399]" />
                 Loading training studio...
               </div>
             ) : events.length === 0 ? (
-              <div className="rounded-xl border border-white/10 bg-black/50 p-4 text-xs text-zinc-300 leading-relaxed">
+              <div className="rounded-xl border border-white/10 bg-[#0D121A]/85 p-4 text-xs text-zinc-300 leading-relaxed">
                 Tell me what to learn or adjust. For example: &ldquo;Use smart dry humour, understand Kenyan Sheng, and always share delivery options when asked about pricing.&rdquo;
               </div>
             ) : (
@@ -309,13 +309,13 @@ export default function TrainingChatPanel({ onNotesOrConfigChanged }: TrainingCh
                       <div
                         className={`max-w-[90%] rounded-2xl px-4 py-2.5 leading-relaxed ${
                           isUser
-                            ? 'border border-[#00FF88]/40 bg-[#00FF88]/10 text-white'
-                            : 'border border-white/10 bg-black/60 text-zinc-200'
+                            ? 'border border-[#10B981]/40 bg-[#10B981]/10 text-white'
+                            : 'border border-white/10 bg-[#0D121A]/85 text-zinc-200'
                         }`}
                       >
                         <p className="whitespace-pre-wrap">{ev.content}</p>
                         {isApplied && (
-                          <div className="mt-2 flex items-center justify-between gap-3 border-t border-white/10 pt-1.5 text-[11px] text-[#00FF88]">
+                          <div className="mt-2 flex items-center justify-between gap-3 border-t border-white/10 pt-1.5 text-[11px] text-[#34D399]">
                             <span>Saved to Training Notes</span>
                             <button
                               type="button"
@@ -337,9 +337,9 @@ export default function TrainingChatPanel({ onNotesOrConfigChanged }: TrainingCh
                     </div>
 
                     {isPending && prop && (
-                      <div className="rounded-xl border border-[#00A3FF]/45 bg-black/75 p-3.5 text-xs">
+                      <div className="rounded-xl border border-[#38BDF8]/45 bg-[#080B10]/90 p-3.5 text-xs">
                         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
-                          <span className="font-mono font-semibold text-[#00A3FF]">
+                          <span className="font-mono font-semibold text-[#38BDF8]">
                             Proposed {CATEGORY_LABELS[prop.category] || prop.category} Update
                           </span>
                           <span className="text-zinc-400">Review before saving</span>
@@ -370,7 +370,7 @@ export default function TrainingChatPanel({ onNotesOrConfigChanged }: TrainingCh
                                 type="button"
                                 disabled={busyEventId === ev.id}
                                 onClick={() => void approveProposal(ev, true)}
-                                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-[#00FF88] px-3.5 py-1.5 font-semibold text-black"
+                                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-[#10B981] px-3.5 py-1.5 font-semibold text-[#04120B]"
                               >
                                 <Check className="h-3.5 w-3.5" /> Save Edited Rule
                               </button>
@@ -398,7 +398,7 @@ export default function TrainingChatPanel({ onNotesOrConfigChanged }: TrainingCh
                                 type="button"
                                 disabled={busyEventId === ev.id}
                                 onClick={() => void approveProposal(ev, false)}
-                                className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-[#00FF88] px-3.5 py-1.5 font-semibold text-black"
+                                className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-[#10B981] px-3.5 py-1.5 font-semibold text-[#04120B]"
                               >
                                 <Check className="h-3.5 w-3.5" /> Accept &amp; Save
                               </button>
@@ -409,7 +409,7 @@ export default function TrainingChatPanel({ onNotesOrConfigChanged }: TrainingCh
                                   setEditedProposalCategory(prop.category);
                                   setEditedProposalNotes((prop.notesToAdd || []).join('\n'));
                                 }}
-                                className="min-h-[38px] rounded-lg border border-white/15 px-3 py-1.5 text-zinc-200 hover:border-[#00A3FF]"
+                                className="min-h-[38px] rounded-lg border border-white/15 px-3 py-1.5 text-zinc-200 hover:border-[#38BDF8]"
                               >
                                 Edit Rule
                               </button>
@@ -431,7 +431,7 @@ export default function TrainingChatPanel({ onNotesOrConfigChanged }: TrainingCh
               })
             )}
             {sending && (
-              <div className="flex items-center gap-2 text-xs text-[#00FF88]">
+              <div className="flex items-center gap-2 text-xs text-[#34D399]">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 <span>Analyzing instruction...</span>
               </div>
@@ -439,7 +439,7 @@ export default function TrainingChatPanel({ onNotesOrConfigChanged }: TrainingCh
           </div>
 
           <div className="space-y-3 border-t border-white/10 pt-3">
-            {notice && <p className="text-xs text-[#00FF88]">{notice}</p>}
+            {notice && <p className="text-xs text-[#34D399]">{notice}</p>}
             {error && <p className="text-xs text-red-400">{error}</p>}
 
             <div className="flex flex-wrap gap-1.5">
@@ -449,7 +449,7 @@ export default function TrainingChatPanel({ onNotesOrConfigChanged }: TrainingCh
                   type="button"
                   disabled={sending}
                   onClick={() => void sendTrainingMessage(s)}
-                  className="rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-left text-xs text-zinc-300 hover:border-[#00FF88]/50 hover:text-[#00FF88]"
+                  className="rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-left text-xs text-zinc-300 hover:border-[#10B981]/50 hover:text-[#34D399]"
                 >
                   {s.length > 48 ? `${s.slice(0, 48)}…` : s}
                 </button>
@@ -472,7 +472,7 @@ export default function TrainingChatPanel({ onNotesOrConfigChanged }: TrainingCh
               <button
                 type="submit"
                 disabled={sending || !input.trim()}
-                className="neon-glow-btn inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-[#00FF88] px-4 py-2 text-sm font-semibold text-black disabled:opacity-40"
+                className="neon-glow-btn inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-[#10B981] px-4 py-2 text-sm font-semibold text-[#04120B] disabled:opacity-40"
               >
                 <Send className="h-4 w-4" />
                 <span>Teach</span>
@@ -493,13 +493,13 @@ export default function TrainingChatPanel({ onNotesOrConfigChanged }: TrainingCh
                   Always followed across WhatsApp &amp; Playground chats. Edit anytime.
                 </p>
               </div>
-              {savingNotes && <Loader2 className="h-4 w-4 animate-spin text-[#00FF88]" />}
+              {savingNotes && <Loader2 className="h-4 w-4 animate-spin text-[#34D399]" />}
             </div>
 
             <div className="max-h-[380px] space-y-4 overflow-y-auto pr-1">
               {(Object.keys(CATEGORY_LABELS) as Array<keyof TrainingNotes>).map((cat) => (
                 <div key={cat} className="space-y-1.5">
-                  <p className="font-mono text-[11px] font-semibold tracking-wider text-[#00FF88]">
+                  <p className="font-mono text-[11px] font-semibold tracking-wider text-[#34D399]">
                     {CATEGORY_LABELS[cat]} ({notes[cat].length})
                   </p>
                   {notes[cat].length === 0 ? (
@@ -509,7 +509,7 @@ export default function TrainingChatPanel({ onNotesOrConfigChanged }: TrainingCh
                       {notes[cat].map((note, idx) => (
                         <li
                           key={`${cat}-${idx}`}
-                          className="flex items-start justify-between gap-2 rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-xs text-zinc-200"
+                          className="flex items-start justify-between gap-2 rounded-xl border border-white/10 bg-[#0D121A]/85 px-3 py-2 text-xs text-zinc-200"
                         >
                           <span className="leading-snug">{note}</span>
                           <button
@@ -552,7 +552,7 @@ export default function TrainingChatPanel({ onNotesOrConfigChanged }: TrainingCh
             <button
               type="submit"
               disabled={!newNoteText.trim() || savingNotes}
-              className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#00FF88]/40 bg-[#00FF88]/10 px-4 py-2 text-xs font-semibold text-[#00FF88] hover:bg-[#00FF88] hover:text-black disabled:opacity-40"
+              className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#10B981]/40 bg-[#10B981]/10 px-4 py-2 text-xs font-semibold text-[#34D399] hover:bg-[#10B981] hover:text-[#04120B] disabled:opacity-40"
             >
               <Plus className="h-3.5 w-3.5" /> Save Note
             </button>

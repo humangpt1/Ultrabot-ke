@@ -21,7 +21,9 @@ import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 
@@ -33,6 +35,10 @@ class MainActivity : AppCompatActivity() {
     private var lastLoadedUrl: String = BuildConfig.APP_URL
     private var isShowingOfflinePage = false
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    private val bgColor = Color.parseColor("#080B10")
+    private val surfaceColor = Color.parseColor("#10151D")
+    private val emeraldAccent = Color.parseColor("#10B981")
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -49,24 +55,34 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        WindowCompat.setDecorFitsSystemWindows(window, true)
-        window.statusBarColor = Color.BLACK
-        window.navigationBarColor = Color.BLACK
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = bgColor
+        window.navigationBarColor = bgColor
         WindowInsetsControllerCompat(window, window.decorView).apply {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
         }
 
         swipeRefresh = SwipeRefreshLayout(this).apply {
-            setColorSchemeColors(Color.parseColor("#00FF88"))
-            setProgressBackgroundColorSchemeColor(Color.parseColor("#111111"))
+            setBackgroundColor(bgColor)
+            setColorSchemeColors(emeraldAccent, Color.parseColor("#34D399"))
+            setProgressBackgroundColorSchemeColor(surfaceColor)
+            setDistanceToTriggerSync(240)
             setOnChildScrollUpCallback { _, _ ->
                 webView.scrollY > 0 || webView.canScrollVertically(-1)
             }
         }
 
+        ViewCompat.setOnApplyWindowInsetsListener(swipeRefresh) { view, windowInsets ->
+            val insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime()
+            )
+            view.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+
         webView = WebView(this).apply {
-            setBackgroundColor(Color.BLACK)
+            setBackgroundColor(bgColor)
             overScrollMode = View.OVER_SCROLL_NEVER
             isVerticalScrollBarEnabled = false
             isHorizontalScrollBarEnabled = false
@@ -101,9 +117,12 @@ class MainActivity : AppCompatActivity() {
                     val uri = request?.url ?: return false
                     val scheme = uri.scheme?.lowercase() ?: return false
                     if (scheme == "http" || scheme == "https") {
-                        val appHost = Uri.parse(BuildConfig.APP_URL).host
-                        if (uri.host == appHost) {
-                            return false
+                        val appHost = Uri.parse(BuildConfig.APP_URL).host?.lowercase()
+                        val targetHost = uri.host?.lowercase()
+                        if (!appHost.isNullOrBlank() && !targetHost.isNullOrBlank()) {
+                            if (targetHost == appHost || targetHost.endsWith(".$appHost")) {
+                                return false
+                            }
                         }
                     }
                     // Open WhatsApp (wa.me), tel:, mailto:, or external links in native apps
@@ -208,22 +227,22 @@ class MainActivity : AppCompatActivity() {
             <!doctype html>
             <html>
             <head>
-              <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+              <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
               <style>
                 body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
-                       background:#000; color:#f4f4f5; font-family:system-ui,-apple-system,sans-serif; padding:24px; }
-                .card { max-width:360px; width:100%; border:1px solid rgba(0,255,136,0.3); border-radius:20px;
-                        background:rgba(12,18,15,0.95); padding:24px; text-align:center; }
-                .badge { display:inline-block; color:#00FF88; font-size:13px; font-weight:700; margin-bottom:8px; }
-                h1 { margin:0 0 10px; font-size:20px; color:#fff; }
-                p { margin:0 0 18px; font-size:15px; line-height:1.5; color:#a1a1aa; }
+                       background:#080B10; color:#F1F5F9; font-family:system-ui,-apple-system,sans-serif; padding:20px; }
+                .card { max-width:360px; width:100%; border:1px solid rgba(16,185,129,0.28); border-radius:20px;
+                        background:#10151D; padding:24px; text-align:center; box-shadow:0 16px 40px rgba(0,0,0,0.45); }
+                .badge { display:inline-block; color:#34D399; font-size:12px; font-weight:700; margin-bottom:8px; letter-spacing:0.03em; }
+                h1 { margin:0 0 10px; font-size:20px; color:#F1F5F9; }
+                p { margin:0 0 18px; font-size:14px; line-height:1.55; color:#94A3B8; }
                 button { width:100%; border:none; border-radius:12px; padding:14px 18px; font-size:15px;
-                         font-weight:700; background:#00FF88; color:#000; }
+                         font-weight:700; background:#10B981; color:#04120B; }
               </style>
             </head>
             <body>
               <div class="card">
-                <div class="badge">Bots Stay Online 24/7</div>
+                <div class="badge">BOTS STAY ONLINE 24/7</div>
                 <h1>You're Offline</h1>
                 <p>Your WhatsApp bot remains connected in the cloud while your phone is offline. Reconnect to open your live dashboard.</p>
                 <button onclick="window.location.href='$safeTarget'">Tap to Reconnect</button>
@@ -251,6 +270,16 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {
             networkCallback = null
         }
+    }
+
+    override fun onPause() {
+        CookieManager.getInstance().flush()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        CookieManager.getInstance().flush()
+        super.onStop()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

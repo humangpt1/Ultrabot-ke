@@ -8,7 +8,9 @@ import {
   CreditCard,
   ExternalLink,
   FileText,
+  KeyRound,
   Loader2,
+  Lock,
   LogOut,
   MessageCircle,
   MessageSquare,
@@ -18,9 +20,11 @@ import {
   RotateCcw,
   Search,
   Send,
+  Settings,
   ShieldCheck,
   Sliders,
   SlidersHorizontal,
+  Smartphone,
   Sparkles,
   Users,
 } from 'lucide-react';
@@ -32,7 +36,7 @@ import {
   type PersonalityStudioConfig,
 } from '../../shared/botTypes';
 import { useWorkerRealtime, type WorkerRealtimeEvent } from '../hooks/useWorkerRealtime';
-import { apiFetch } from '../lib/api';
+import { ApiError, apiFetch } from '../lib/api';
 import { readLocalDraft, writeLocalDraft } from '../lib/draftStorage';
 import type { SessionUser } from './AuthView';
 import type { SavedPersonalityVersion } from './BotPlayground';
@@ -101,7 +105,7 @@ interface FailedMessageItem {
   createdAt: string;
 }
 
-type TabKey = 'whatsapp' | 'ai' | 'train' | 'activity' | 'billing';
+type TabKey = 'whatsapp' | 'ai' | 'train' | 'activity' | 'billing' | 'settings';
 
 const WHATSAPP_SUPPORT_URL =
   'https://wa.me/254746100508?text=Hello%20Ultimate%20Bot%20Support%2C%20I%20need%20help%20with%20my%20bot.';
@@ -234,10 +238,16 @@ export default function CustomerDashboard({
   user,
   onLogout,
   onOpenAdmin,
+  initialTabOverride,
+  mustSetPassword = false,
+  onPasswordUpdated,
 }: {
   user: SessionUser;
   onLogout: () => void;
   onOpenAdmin?: () => void;
+  initialTabOverride?: TabKey;
+  mustSetPassword?: boolean;
+  onPasswordUpdated?: () => void;
 }) {
   const tabKey = `ub_cust_tab_${user.id}`;
   const workspaceCacheKey = `ub_cust_cache_${user.id}`;
@@ -249,6 +259,8 @@ export default function CustomerDashboard({
     () =>
       readLocalDraft<{
         waStatus?: string;
+        waPhoneNumber?: string | null;
+        waLastConnectedAt?: string | null;
         subStatus?: string;
         subEnd?: string | null;
         models?: AiModel[];
@@ -266,15 +278,36 @@ export default function CustomerDashboard({
   );
 
   const [tab, setTab] = useState<TabKey>(() => {
+    if (initialTabOverride) return initialTabOverride;
+    if (mustSetPassword) return 'settings';
     const saved = readLocalDraft<TabKey>(tabKey)?.data;
-    return saved && ['whatsapp', 'ai', 'train', 'activity', 'billing'].includes(saved) ? saved : 'whatsapp';
+    return saved && ['whatsapp', 'ai', 'train', 'activity', 'billing', 'settings'].includes(saved)
+      ? saved
+      : 'whatsapp';
   });
   const [waSubView, setWaSubView] = useState<'device' | 'tools'>('device');
   const [aiSubView, setAiSubView] = useState<'studio' | 'creator' | 'playground'>('studio');
   const [trainSubView, setTrainSubView] = useState<'chat' | 'knowledge' | 'survey'>('chat');
   const [loadingWorkspace, setLoadingWorkspace] = useState(() => !cachedWorkspace);
   const [refreshingWorkspace, setRefreshingWorkspace] = useState(false);
+  const [workspaceError, setWorkspaceError] = useState('');
   const [toolsRefreshNonce, setToolsRefreshNonce] = useState(0);
+
+  // Settings / Password & Relink state
+  const [waLastPhone, setWaLastPhone] = useState<string | null>(
+    cachedWorkspace?.waPhoneNumber || user.phone || null
+  );
+  const [waLastConnectedAt, setWaLastConnectedAt] = useState<string | null>(
+    cachedWorkspace?.waLastConnectedAt || null
+  );
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [pwSaving, setPwSaving] = useState(false);
+  const [pwError, setPwError] = useState('');
+  const [pwNotice, setPwNotice] = useState('');
+  const [relinkingWa, setRelinkingWa] = useState(false);
+  const [relinkError, setRelinkError] = useState('');
 
   const [botName, setBotName] = useState(user.role === 'admin' ? 'Ultimate Bot 999' : 'Ultimate Bot');
   const [personaPreset, setPersonaPreset] = useState(
@@ -410,6 +443,7 @@ export default function CustomerDashboard({
 
   const loadWorkspace = useCallback(async () => {
     setRefreshingWorkspace(true);
+    setWorkspaceError('');
     try {
       const [botData, payData] = await Promise.all([
         apiFetch<{
@@ -432,7 +466,12 @@ export default function CustomerDashboard({
             emergencyStop: boolean;
             personalityStudio?: PersonalityStudioConfig;
           };
-          connection?: { status: string; lastActivityAt?: string | null };
+          connection?: {
+            status: string;
+            phoneNumber?: string | null;
+            lastConnectedAt?: string | null;
+            lastActivityAt?: string | null;
+          };
           subscription: { status: string; trialEndsAt: string | null; currentPeriodEnd: string | null };
           models: AiModel[];
           activeProviderCount: number;
@@ -517,6 +556,10 @@ export default function CustomerDashboard({
         writeLocalDraft(personalityDraftKey, normalized, false);
       }
       if (botData.connection?.status) setWaStatus(botData.connection.status);
+      if (botData.connection?.phoneNumber) setWaLastPhone(botData.connection.phoneNumber);
+      if (botData.connection?.lastConnectedAt !== undefined) {
+        setWaLastConnectedAt(botData.connection.lastConnectedAt || null);
+      }
       setPersonaPresets(botData.personaPresets || []);
       setModels(botData.models || []);
       setActiveProviderCount(botData.activeProviderCount ?? 0);
@@ -538,6 +581,8 @@ export default function CustomerDashboard({
         workspaceCacheKey,
         {
           waStatus: botData.connection?.status,
+          waPhoneNumber: botData.connection?.phoneNumber ?? null,
+          waLastConnectedAt: botData.connection?.lastConnectedAt ?? null,
           subStatus: sub?.status,
           subEnd: sub?.currentPeriodEnd || sub?.trialEndsAt || null,
           models: botData.models || [],
@@ -566,7 +611,11 @@ export default function CustomerDashboard({
           ensuredOnMountRef.current = true;
         }
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        onLogout();
+        return;
+      }
       // Offline reload fallback: restore local personality draft even when network is unreachable
       const cached = readLocalDraft<PersonalityPayload>(personalityDraftKey);
       if (cached?.data) {
@@ -588,6 +637,12 @@ export default function CustomerDashboard({
         setAutoReplyEnabled(d.autoReplyEnabled);
         setEmergencyStop(d.emergencyStop);
         setPersonalityStudio(normalizePersonalityStudio(d.personalityStudio));
+      } else if (!cachedWorkspace) {
+        setWorkspaceError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to load your workspace right now. Please check your connection and retry.'
+        );
       }
       setAutoSaveState('offline');
     } finally {
@@ -595,7 +650,7 @@ export default function CustomerDashboard({
       setLoadingWorkspace(false);
       setRefreshingWorkspace(false);
     }
-  }, [personalityDraftKey, user.role, workspaceCacheKey]);
+  }, [cachedWorkspace, onLogout, personalityDraftKey, user.role, workspaceCacheKey]);
 
   const loadMessages = useCallback(async () => {
     try {
@@ -659,6 +714,13 @@ export default function CustomerDashboard({
     }, intervalMs);
     return () => clearInterval(timer);
   }, [loadMessages, tab, wsLive]);
+
+  // Route directly to Settings when user completes password recovery
+  useEffect(() => {
+    if (initialTabOverride === 'settings' || mustSetPassword) {
+      setTab('settings');
+    }
+  }, [initialTabOverride, mustSetPassword]);
 
   // Persist active tab locally
   useEffect(() => {
@@ -1090,6 +1152,67 @@ export default function CustomerDashboard({
     }
   }
 
+  async function handleChangePassword(e: React.FormEvent) {
+    e.preventDefault();
+    setPwError('');
+    setPwNotice('');
+    if (newPassword.length < 6) {
+      setPwError('New password must be at least 6 characters long.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPwError('New passwords do not match.');
+      return;
+    }
+    if (!mustSetPassword && !currentPassword) {
+      setPwError('Enter your current password to confirm this change.');
+      return;
+    }
+    setPwSaving(true);
+    try {
+      const res = await apiFetch<{ ok: boolean; message?: string }>('/api/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({
+          currentPassword: mustSetPassword ? undefined : currentPassword,
+          newPassword,
+        }),
+      });
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setPwNotice(res.message || 'Password updated! Your session stays active for 25 days.');
+      onPasswordUpdated?.();
+    } catch (err) {
+      setPwError(err instanceof Error ? err.message : 'Unable to update password right now.');
+    } finally {
+      setPwSaving(false);
+    }
+  }
+
+  async function handleRelinkLastDevice() {
+    const phoneTarget = waLastPhone || user.phone;
+    if (!phoneTarget) {
+      setTab('whatsapp');
+      setWaSubView('device');
+      return;
+    }
+    setRelinkingWa(true);
+    setRelinkError('');
+    try {
+      await apiFetch('/api/whatsapp/connect', {
+        method: 'POST',
+        body: JSON.stringify({ method: 'pairing_code', phoneNumber: phoneTarget }),
+      });
+      setTab('whatsapp');
+      setWaSubView('device');
+      void loadWorkspace();
+    } catch (err) {
+      setRelinkError(err instanceof Error ? err.message : 'Unable to request pairing code.');
+    } finally {
+      setRelinkingWa(false);
+    }
+  }
+
   if (loadingWorkspace && !hydratedRef.current) {
     return <CustomerWorkspaceSkeleton />;
   }
@@ -1098,8 +1221,9 @@ export default function CustomerDashboard({
     { key: 'whatsapp', label: 'WhatsApp Link', shortLabel: 'WhatsApp', icon: <MessageSquare className="h-4 w-4" /> },
     { key: 'ai', label: 'Bot Studio', shortLabel: 'Studio', icon: <Sparkles className="h-4 w-4" /> },
     { key: 'train', label: 'Train & Knowledge', shortLabel: 'Training', icon: <BookOpen className="h-4 w-4" /> },
-    { key: 'activity', label: 'Messages', shortLabel: 'Messages', icon: <Activity className="h-4 w-4" /> },
+    { key: 'activity', label: 'Messages', shortLabel: 'Chats', icon: <Activity className="h-4 w-4" /> },
     { key: 'billing', label: 'Billing & Plans', shortLabel: 'Billing', icon: <CreditCard className="h-4 w-4" /> },
+    { key: 'settings', label: 'Account Settings', shortLabel: 'Settings', icon: <Settings className="h-4 w-4" /> },
   ];
 
   const filteredMessages = recentMessages.filter((m) => {
@@ -1190,16 +1314,16 @@ export default function CustomerDashboard({
   );
 
   return (
-    <div className="relative flex min-h-screen flex-col overflow-x-clip bg-[#000000] text-zinc-100 lg:flex-row">
+    <div className="relative flex min-h-screen flex-col overflow-x-clip bg-[#080B10] text-slate-100 lg:flex-row">
       {/* Subtle 3D Ultimate Bot Logo Ambient Backdrop */}
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
         <img
           src={bot3dBackdrop}
           alt=""
           decoding="async"
-          className="h-full w-full object-cover object-center opacity-[0.09] mix-blend-screen"
+          className="h-full w-full object-cover object-center opacity-[0.07] mix-blend-screen"
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-black/70 via-black/75 to-black" />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#080B10]/75 via-[#080B10]/85 to-[#080B10]" />
       </div>
 
       {/* Desktop Frosted Glass Sidebar */}
@@ -1209,11 +1333,11 @@ export default function CustomerDashboard({
             <img
               src="/icon.svg"
               alt="Ultimate Bot"
-              className="h-9 w-9 rounded-xl shadow-[0_0_20px_rgba(0,255,136,0.28)]"
+              className="h-9 w-9 rounded-xl shadow-[0_0_20px_rgba(16,185,129,0.28)]"
             />
             <div>
               <span className="block font-display text-base font-semibold text-white">Ultimate Bot</span>
-              <span className="text-[11px] text-[#00FF88]">Personal Workspace</span>
+              <span className="text-[11px] text-[#34D399]">Personal Workspace</span>
             </div>
           </div>
 
@@ -1225,8 +1349,8 @@ export default function CustomerDashboard({
                 onClick={() => setTab(item.key)}
                 className={`flex items-center justify-between gap-2.5 whitespace-nowrap rounded-xl px-3.5 py-2.5 text-xs font-semibold transition-all ${
                   tab === item.key
-                    ? 'neon-glow-card text-[#00FF88]'
-                    : 'text-zinc-400 hover:bg-white/[0.04] hover:text-white'
+                    ? 'neon-glow-card text-[#34D399]'
+                    : 'text-slate-400 hover:bg-white/[0.04] hover:text-white'
                 }`}
               >
                 <span className="flex items-center gap-2.5">
@@ -1234,13 +1358,18 @@ export default function CustomerDashboard({
                   <span>{item.label}</span>
                 </span>
                 {item.key === 'train' && knowledgeDocs.length > 0 && (
-                  <span className="rounded-md bg-[#00FF88]/15 px-1.5 py-0.5 font-mono text-[10px] text-[#00FF88]">
+                  <span className="rounded-md bg-[#10B981]/15 px-1.5 py-0.5 font-mono text-[10px] text-[#34D399]">
                     {knowledgeDocs.length}
                   </span>
                 )}
                 {item.key === 'activity' && recentMessages.length > 0 && (
-                  <span className="rounded-md bg-[#00A3FF]/15 px-1.5 py-0.5 font-mono text-[10px] text-[#00A3FF]">
+                  <span className="rounded-md bg-[#38BDF8]/15 px-1.5 py-0.5 font-mono text-[10px] text-[#38BDF8]">
                     {recentMessages.length}
+                  </span>
+                )}
+                {item.key === 'settings' && mustSetPassword && (
+                  <span className="rounded-md bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+                    Set PW
                   </span>
                 )}
               </button>
@@ -1254,13 +1383,13 @@ export default function CustomerDashboard({
             <p className="truncate font-mono font-medium text-white">
               {user.phone ? `+${user.phone}` : user.fullName}
             </p>
-            <p className="truncate text-[#00FF88]">Always-Online Account</p>
+            <p className="truncate text-[#34D399]">25-Day Active Session</p>
           </div>
           {onOpenAdmin && (
             <button
               type="button"
               onClick={onOpenAdmin}
-              className="flex w-full items-center gap-2 rounded-xl border border-[#00FF88]/40 bg-[#00FF88]/10 px-3 py-2.5 text-xs font-semibold text-[#00FF88] hover:bg-[#00FF88]/20"
+              className="flex w-full items-center gap-2 rounded-xl border border-[#10B981]/40 bg-[#10B981]/10 px-3 py-2.5 text-xs font-semibold text-[#34D399] hover:bg-[#10B981]/20"
             >
               <ShieldCheck className="h-4 w-4" /> Admin Console
             </button>
@@ -1269,14 +1398,14 @@ export default function CustomerDashboard({
             href={WHATSAPP_SUPPORT_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex w-full items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 text-xs text-zinc-300 transition-colors hover:border-[#00FF88]/40 hover:text-[#00FF88]"
+            className="flex w-full items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 text-xs text-slate-300 transition-colors hover:border-[#10B981]/40 hover:text-[#34D399]"
           >
-            <MessageCircle className="h-4 w-4 text-[#00FF88]" /> WhatsApp Help
+            <MessageCircle className="h-4 w-4 text-[#34D399]" /> WhatsApp Help
           </a>
           <button
             type="button"
             onClick={onLogout}
-            className="flex w-full items-center gap-2 rounded-xl border border-white/10 bg-black/50 px-3 py-2.5 text-xs text-zinc-300 hover:border-red-900/60 hover:text-white"
+            className="flex w-full items-center gap-2 rounded-xl border border-white/10 bg-[#0D121A] px-3 py-2.5 text-xs text-slate-300 hover:border-red-900/60 hover:text-white"
           >
             <LogOut className="h-4 w-4" /> Sign Out
           </button>
@@ -1285,14 +1414,14 @@ export default function CustomerDashboard({
 
       {/* Main Content */}
       <div className="relative z-10 min-w-0 flex-1">
-        <header className="glass-panel pt-safe sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2.5 border-x-0 border-t-0 px-4 py-3 sm:px-6 sm:py-4">
+        <header className="glass-panel pt-safe sticky top-0 z-20 flex items-center justify-between gap-2 border-x-0 border-t-0 px-3.5 py-2.5 sm:px-6 sm:py-3.5">
           <div className="flex min-w-0 items-center gap-2.5">
             <img
               src="/icon.svg"
               alt="Ultimate Bot"
               className="h-8 w-8 shrink-0 rounded-lg lg:hidden"
             />
-            <div className="min-w-0 text-sm text-zinc-400">
+            <div className="min-w-0 text-sm text-slate-400">
               <span className="hidden sm:inline">Bot Console / </span>
               <span className="truncate font-semibold text-white">
                 {navItems.find((n) => n.key === tab)?.label}
@@ -1300,16 +1429,13 @@ export default function CustomerDashboard({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="flex shrink-0 items-center gap-1.5 text-xs sm:gap-2">
             {refreshingWorkspace && (
-              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-zinc-400">
-                <Loader2 className="h-3 w-3 animate-spin text-[#00FF88]" />
+              <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-400">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#34D399]" />
                 <span className="hidden sm:inline">Syncing...</span>
               </span>
             )}
-            <div className="sm:hidden">
-              <TextSizeControl compact />
-            </div>
             <div className="hidden sm:block lg:hidden">
               <TextSizeControl />
             </div>
@@ -1318,8 +1444,8 @@ export default function CustomerDashboard({
                 autoSaveState === 'offline'
                   ? 'border-amber-500/40 bg-amber-950/30 text-amber-300'
                   : autoSaveState === 'saving'
-                    ? 'border-[#00A3FF]/40 bg-[#00A3FF]/10 text-[#00A3FF]'
-                    : 'border-[#00FF88]/30 bg-[#00FF88]/10 text-[#00FF88]'
+                    ? 'border-[#38BDF8]/40 bg-[#38BDF8]/10 text-[#38BDF8]'
+                    : 'border-[#10B981]/30 bg-[#10B981]/10 text-[#34D399]'
               }`}
               title={
                 lastAutosavedAt
@@ -1340,9 +1466,9 @@ export default function CustomerDashboard({
                     : '2s Autosave On'}
               </span>
             </span>
-            <span className="text-zinc-400">
-              <span className="hidden sm:inline">Plan: </span>
-              <span className="font-mono font-semibold text-[#00FF88]">
+            <span className="hidden text-slate-400 sm:inline">
+              Plan:{' '}
+              <span className="font-mono font-semibold text-[#34D399]">
                 {subStatus === 'pending_trial' ? 'FREE ACTIVE' : subStatus.replace(/_/g, ' ').toUpperCase()}
               </span>
               {subEnd ? <span className="hidden md:inline"> · Ends {new Date(subEnd).toLocaleDateString()}</span> : ''}
@@ -1352,33 +1478,68 @@ export default function CustomerDashboard({
               <button
                 type="button"
                 onClick={onOpenAdmin}
-                className="rounded-lg border border-[#00FF88]/30 bg-[#00FF88]/10 px-2.5 py-1.5 font-semibold text-[#00FF88] hover:bg-[#00FF88]/20 lg:hidden"
+                className="rounded-lg border border-[#10B981]/35 bg-[#10B981]/10 px-2.5 py-1.5 font-semibold text-[#34D399] hover:bg-[#10B981]/20 lg:hidden"
               >
                 Admin
               </button>
             )}
             <button
               type="button"
-              onClick={onLogout}
-              className="rounded-lg border border-white/10 px-2.5 py-1.5 text-zinc-300 hover:text-white lg:hidden"
+              onClick={() => setTab('settings')}
+              aria-label="Open Settings"
+              className={`rounded-lg border px-2 py-1.5 lg:hidden ${
+                tab === 'settings'
+                  ? 'border-[#10B981]/50 bg-[#10B981]/15 text-[#34D399]'
+                  : 'border-white/10 text-slate-300 hover:text-white'
+              }`}
             >
-              Sign Out
+              <Settings className="h-4 w-4" />
             </button>
           </div>
         </header>
 
-        <main className="mx-auto max-w-5xl space-y-6 p-3.5 pb-28 sm:p-6 lg:pb-12">
+        <main className="mx-auto max-w-5xl space-y-4 p-3.5 pb-28 sm:space-y-6 sm:p-6 lg:pb-12">
+          {workspaceError && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-950/35 px-4 py-3 text-xs text-amber-200"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                <span>{workspaceError}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void loadWorkspace()}
+                  disabled={refreshingWorkspace}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#10B981] px-3 py-1.5 font-semibold text-[#04120B] hover:bg-[#34D399] disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${refreshingWorkspace ? 'animate-spin' : ''}`} />
+                  Retry
+                </button>
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-white/15 px-3 py-1.5 font-medium text-slate-200 hover:text-white"
+                >
+                  Sign Out
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Compact Workspace Overview Strip */}
           <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             <button
               type="button"
               onClick={() => setTab('whatsapp')}
-              className="glass-card rounded-xl p-3 text-left transition-colors hover:border-[#00FF88]/40"
+              className="glass-card rounded-xl p-3 text-left transition-colors hover:border-[#10B981]/40"
             >
               <p className="text-[11px] text-zinc-400">WhatsApp Link</p>
               <p
                 className={`mt-1 truncate font-mono text-xs font-semibold uppercase ${
-                  waStatus === 'connected' ? 'text-[#00FF88]' : 'text-amber-300'
+                  waStatus === 'connected' ? 'text-[#34D399]' : 'text-amber-300'
                 }`}
               >
                 {waStatus.replace(/_/g, ' ')}
@@ -1387,27 +1548,27 @@ export default function CustomerDashboard({
             <button
               type="button"
               onClick={() => setTab('ai')}
-              className="glass-card rounded-xl p-3 text-left transition-colors hover:border-[#00FF88]/40"
+              className="glass-card rounded-xl p-3 text-left transition-colors hover:border-[#10B981]/40"
             >
               <p className="text-[11px] text-zinc-400">Bot Readiness</p>
-              <p className="mt-1 font-mono text-xs font-semibold tabular-nums text-[#00FF88]">
+              <p className="mt-1 font-mono text-xs font-semibold tabular-nums text-[#34D399]">
                 {botCompletion.percent}% · {botName}
               </p>
             </button>
             <button
               type="button"
               onClick={() => setTab('activity')}
-              className="glass-card rounded-xl p-3 text-left transition-colors hover:border-[#00A3FF]/40"
+              className="glass-card rounded-xl p-3 text-left transition-colors hover:border-[#38BDF8]/40"
             >
               <p className="text-[11px] text-zinc-400">Synced Messages</p>
-              <p className="mt-1 font-mono text-xs font-semibold tabular-nums text-[#00A3FF]">
+              <p className="mt-1 font-mono text-xs font-semibold tabular-nums text-[#38BDF8]">
                 {recentMessages.length} msgs
               </p>
             </button>
             <button
               type="button"
               onClick={() => setTab('train')}
-              className="glass-card rounded-xl p-3 text-left transition-colors hover:border-[#00FF88]/40"
+              className="glass-card rounded-xl p-3 text-left transition-colors hover:border-[#10B981]/40"
             >
               <p className="text-[11px] text-zinc-400">Memory &amp; Docs</p>
               <p className="mt-1 font-mono text-xs font-semibold tabular-nums text-white">
@@ -1418,16 +1579,16 @@ export default function CustomerDashboard({
           </section>
 
           {tab === 'whatsapp' && (
-            <div className="space-y-5">
-              <div className="glass-card flex flex-wrap items-center justify-between gap-3 rounded-2xl p-2 sm:p-2.5">
-                <div className="flex flex-wrap gap-1.5 text-xs">
+            <div className="space-y-4 sm:space-y-5">
+              <div className="glass-card flex items-center justify-between gap-2 rounded-2xl p-1.5 sm:p-2.5">
+                <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto text-xs">
                   <button
                     type="button"
                     onClick={() => setWaSubView('device')}
-                    className={`min-h-[38px] whitespace-nowrap rounded-xl px-4 py-2 font-semibold transition-colors ${
+                    className={`min-h-[38px] shrink-0 whitespace-nowrap rounded-xl px-3.5 py-2 font-semibold transition-colors sm:px-4 ${
                       waSubView === 'device'
-                        ? 'bg-[#00FF88] text-black'
-                        : 'text-zinc-300 hover:bg-white/[0.05] hover:text-white'
+                        ? 'bg-[#10B981] text-[#04120B]'
+                        : 'text-slate-300 hover:bg-white/[0.05] hover:text-white'
                     }`}
                   >
                     Device Link &amp; Live Feed
@@ -1435,16 +1596,16 @@ export default function CustomerDashboard({
                   <button
                     type="button"
                     onClick={() => setWaSubView('tools')}
-                    className={`min-h-[38px] whitespace-nowrap rounded-xl px-4 py-2 font-semibold transition-colors ${
+                    className={`min-h-[38px] shrink-0 whitespace-nowrap rounded-xl px-3.5 py-2 font-semibold transition-colors sm:px-4 ${
                       waSubView === 'tools'
-                        ? 'bg-[#00FF88] text-black'
-                        : 'text-zinc-300 hover:bg-white/[0.05] hover:text-white'
+                        ? 'bg-[#10B981] text-[#04120B]'
+                        : 'text-slate-300 hover:bg-white/[0.05] hover:text-white'
                     }`}
                   >
                     Contacts, Status &amp; Vault
                   </button>
                 </div>
-                <span className={`px-2 font-mono text-[11px] ${wsLive ? 'text-[#00FF88]' : 'text-zinc-400'}`}>
+                <span className={`hidden shrink-0 px-2 font-mono text-[11px] sm:inline ${wsLive ? 'text-[#34D399]' : 'text-slate-400'}`}>
                   {wsLive ? 'Live WebSocket Active' : 'Auto-Sync Active'}
                 </span>
               </div>
@@ -1460,11 +1621,11 @@ export default function CustomerDashboard({
                   />
 
                   {/* Live WhatsApp Messages Preview right inside WhatsApp Link tab */}
-                  <section className="glass-card rounded-2xl p-6">
+                  <section className="glass-card rounded-2xl p-4 sm:p-6">
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3.5">
                       <div>
                         <h3 className="flex items-center gap-2 font-display text-sm font-semibold text-white">
-                          <MessageCircle className="h-4 w-4 text-[#00FF88]" /> Live WhatsApp Messages (
+                          <MessageCircle className="h-4 w-4 text-[#34D399]" /> Live WhatsApp Messages (
                           {recentMessages.length})
                         </h3>
                         <p className="mt-0.5 text-xs text-zinc-400">
@@ -1475,7 +1636,7 @@ export default function CustomerDashboard({
                         <button
                           type="button"
                           onClick={() => void loadMessages()}
-                          className="rounded-lg border border-white/10 bg-black/50 p-2 text-zinc-300 hover:border-[#00FF88] hover:text-[#00FF88]"
+                          className="rounded-lg border border-white/10 bg-[#0D121A]/85 p-2 text-zinc-300 hover:border-[#10B981] hover:text-[#34D399]"
                           aria-label="Refresh live messages"
                         >
                           <RefreshCw className="h-3.5 w-3.5" />
@@ -1483,14 +1644,14 @@ export default function CustomerDashboard({
                         <button
                           type="button"
                           onClick={() => setWaSubView('tools')}
-                          className="rounded-xl border border-white/15 bg-black/50 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-[#00A3FF] hover:text-[#00A3FF]"
+                          className="rounded-xl border border-white/15 bg-[#0D121A]/85 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-[#38BDF8] hover:text-[#38BDF8]"
                         >
                           Contacts &amp; Vault
                         </button>
                         <button
                           type="button"
                           onClick={() => setTab('activity')}
-                          className="rounded-xl border border-[#00FF88]/40 bg-[#00FF88]/10 px-3.5 py-1.5 text-xs font-semibold text-[#00FF88] hover:bg-[#00FF88] hover:text-black"
+                          className="rounded-xl border border-[#10B981]/40 bg-[#10B981]/10 px-3.5 py-1.5 text-xs font-semibold text-[#34D399] hover:bg-[#10B981] hover:text-[#04120B]"
                         >
                           Open Inbox &amp; Reply
                         </button>
@@ -1512,13 +1673,13 @@ export default function CustomerDashboard({
                                 setSelectedContact(m.remoteJid);
                                 setTab('activity');
                               }}
-                              className="flex cursor-pointer flex-wrap items-start justify-between gap-2 rounded-xl border border-white/10 bg-black/45 px-4 py-3 text-xs transition-colors hover:border-[#00FF88]/40"
+                              className="flex cursor-pointer flex-wrap items-start justify-between gap-2 rounded-xl border border-white/10 bg-[#0D121A]/85 px-4 py-3 text-xs transition-colors hover:border-[#10B981]/40"
                             >
                               <div className="min-w-0 flex-1">
                                 <div className="flex items-center gap-2">
                                   <span
                                     className={`font-mono text-[10px] font-semibold uppercase ${
-                                      m.direction === 'inbound' ? 'text-[#00A3FF]' : 'text-[#00FF88]'
+                                      m.direction === 'inbound' ? 'text-[#38BDF8]' : 'text-[#34D399]'
                                     }`}
                                   >
                                     {m.direction === 'inbound' ? 'Inbound' : 'Bot Reply'}
@@ -1546,9 +1707,9 @@ export default function CustomerDashboard({
           )}
 
           {tab === 'ai' && (
-            <div className="space-y-5">
-              <div className="glass-card flex flex-wrap items-center justify-between gap-3 rounded-2xl p-2 sm:p-2.5">
-                <div className="flex flex-wrap gap-1.5 text-xs">
+            <div className="space-y-4 sm:space-y-5">
+              <div className="glass-card flex items-center justify-between gap-2 rounded-2xl p-1.5 sm:p-2.5">
+                <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto text-xs">
                   {(
                     [
                       { id: 'studio', label: 'Personality Mixer & 20 Cards' },
@@ -1560,18 +1721,18 @@ export default function CustomerDashboard({
                       key={sub.id}
                       type="button"
                       onClick={() => setAiSubView(sub.id)}
-                      className={`min-h-[40px] rounded-xl px-4 py-2 font-semibold transition-colors ${
+                      className={`min-h-[38px] shrink-0 whitespace-nowrap rounded-xl px-3.5 py-2 font-semibold transition-colors sm:px-4 ${
                         aiSubView === sub.id
-                          ? 'bg-[#00FF88] text-black'
-                          : 'text-zinc-300 hover:bg-white/[0.05] hover:text-white'
+                          ? 'bg-[#10B981] text-[#04120B]'
+                          : 'text-slate-300 hover:bg-white/[0.05] hover:text-white'
                       }`}
                     >
                       {sub.label}
                     </button>
                   ))}
                 </div>
-                <span className="px-2 font-mono text-xs tabular-nums text-[#00FF88]">
-                  {botCompletion.percent}% ready
+                <span className="shrink-0 px-2 font-mono text-xs tabular-nums text-[#34D399]">
+                  {botCompletion.percent}%
                 </span>
               </div>
 
@@ -1681,9 +1842,9 @@ export default function CustomerDashboard({
 
           {/* TAB 3: TRAIN & KNOWLEDGE — TRAINING CHAT, KNOWLEDGE BASE & SURVEY */}
           {tab === 'train' && (
-            <div className="space-y-5">
-              <div className="glass-card flex flex-wrap items-center justify-between gap-3 rounded-2xl p-2 sm:p-2.5">
-                <div className="flex flex-wrap gap-1.5 text-xs">
+            <div className="space-y-4 sm:space-y-5">
+              <div className="glass-card flex flex-col gap-2 rounded-2xl p-1.5 sm:flex-row sm:items-center sm:justify-between sm:p-2.5">
+                <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto text-xs">
                   {(
                     [
                       { id: 'chat', label: 'Training Chat & Notes' },
@@ -1695,17 +1856,17 @@ export default function CustomerDashboard({
                       key={sub.id}
                       type="button"
                       onClick={() => setTrainSubView(sub.id)}
-                      className={`min-h-[40px] rounded-xl px-4 py-2 font-semibold transition-colors ${
+                      className={`min-h-[38px] shrink-0 whitespace-nowrap rounded-xl px-3.5 py-2 font-semibold transition-colors sm:px-4 ${
                         trainSubView === sub.id
-                          ? 'bg-[#00FF88] text-black'
-                          : 'text-zinc-300 hover:bg-white/[0.05] hover:text-white'
+                          ? 'bg-[#10B981] text-[#04120B]'
+                          : 'text-slate-300 hover:bg-white/[0.05] hover:text-white'
                       }`}
                     >
                       {sub.label}
                     </button>
                   ))}
                 </div>
-                {trainNotice && <span className="px-2 text-xs text-[#00FF88]">{trainNotice}</span>}
+                {trainNotice && <span className="px-2 text-xs text-[#34D399]">{trainNotice}</span>}
               </div>
 
               {trainSubView === 'chat' && (
@@ -1731,18 +1892,18 @@ export default function CustomerDashboard({
               <section className="neon-glow-card space-y-5 rounded-2xl p-6">
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/10 pb-4">
                   <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-[#00FF88]">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-[#34D399]">
                       Topic &amp; Music Style Setup
                     </p>
                     <h2 className="mt-0.5 flex items-center gap-2 font-display text-lg font-semibold text-white">
-                      <SlidersHorizontal className="h-4 w-4 text-[#00FF88]" /> Tailor Your Assistant From Topics &amp; Music Taste
+                      <SlidersHorizontal className="h-4 w-4 text-[#34D399]" /> Tailor Your Assistant From Topics &amp; Music Taste
                     </h2>
                     <p className="mt-1 text-xs text-zinc-400">
                       Pick the topics you cover and the music that matches your brand. We look up fresh context
                       online, tune your tone and reply rhythm, and save a summary note to your assistant&apos;s memory.
                     </p>
                   </div>
-                  <span className="rounded-lg border border-white/10 bg-black/50 px-2.5 py-1 font-mono text-[11px] text-zinc-300">
+                  <span className="rounded-lg border border-white/10 bg-[#0D121A]/85 px-2.5 py-1 font-mono text-[11px] text-zinc-300">
                     {surveyInterests.length} / 8 topics · {musicPreferences.length} genres
                   </span>
                 </div>
@@ -1760,8 +1921,8 @@ export default function CustomerDashboard({
                             onClick={() => toggleSurveyInterest(topic)}
                             className={`rounded-xl px-3 py-1.5 text-xs font-medium transition-all ${
                               selected
-                                ? 'bg-[#00FF88] font-semibold text-black shadow-[0_0_16px_rgba(0,255,136,0.28)]'
-                                : 'border border-white/10 bg-black/45 text-zinc-300 hover:border-[#00FF88]/50'
+                                ? 'bg-[#10B981] font-semibold text-[#04120B] shadow-[0_0_16px_rgba(16,185,129,0.28)]'
+                                : 'border border-white/10 bg-[#0D121A]/85 text-zinc-300 hover:border-[#10B981]/50'
                             }`}
                           >
                             {topic}
@@ -1786,7 +1947,7 @@ export default function CustomerDashboard({
                       <button
                         type="button"
                         onClick={addCustomSurveyInterest}
-                        className="rounded-xl border border-[#00FF88]/40 bg-[#00FF88]/10 px-3.5 py-2 text-xs font-semibold text-[#00FF88] hover:bg-[#00FF88] hover:text-black"
+                        className="rounded-xl border border-[#10B981]/40 bg-[#10B981]/10 px-3.5 py-2 text-xs font-semibold text-[#34D399] hover:bg-[#10B981] hover:text-[#04120B]"
                       >
                         + Add Topic
                       </button>
@@ -1805,8 +1966,8 @@ export default function CustomerDashboard({
                             onClick={() => toggleSurveyGoal(goal)}
                             className={`rounded-xl px-3 py-1.5 text-xs transition-all ${
                               selected
-                                ? 'border border-[#00A3FF] bg-[#00A3FF]/15 font-semibold text-[#00A3FF]'
-                                : 'border border-white/10 bg-black/45 text-zinc-300 hover:border-white/25'
+                                ? 'border border-[#38BDF8] bg-[#38BDF8]/15 font-semibold text-[#38BDF8]'
+                                : 'border border-white/10 bg-[#0D121A]/85 text-zinc-300 hover:border-white/25'
                             }`}
                           >
                             {goal}
@@ -1817,10 +1978,10 @@ export default function CustomerDashboard({
                   </div>
 
                   {/* Step 3: Music Preferences that shape persona */}
-                  <div className="space-y-3 rounded-xl border border-white/10 bg-black/40 p-4">
+                  <div className="space-y-3 rounded-xl border border-white/10 bg-[#0D121A]/85 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="flex items-center gap-2 text-xs font-semibold text-white">
-                        <Music className="h-3.5 w-3.5 text-[#00FF88]" /> 3. Music Preferences (Determines Voice &amp; Rhythm)
+                        <Music className="h-3.5 w-3.5 text-[#34D399]" /> 3. Music Preferences (Determines Voice &amp; Rhythm)
                       </p>
                       <span className="text-[11px] text-zinc-400">Up to 6 styles</span>
                     </div>
@@ -1835,8 +1996,8 @@ export default function CustomerDashboard({
                             onClick={() => toggleMusicPreference(genre)}
                             className={`rounded-xl px-3 py-1.5 text-xs transition-all ${
                               picked
-                                ? 'border border-[#00FF88] bg-[#00FF88]/15 font-semibold text-[#00FF88]'
-                                : 'border border-white/10 bg-black/50 text-zinc-300 hover:border-[#00FF88]/40'
+                                ? 'border border-[#10B981] bg-[#10B981]/15 font-semibold text-[#34D399]'
+                                : 'border border-white/10 bg-[#0D121A]/85 text-zinc-300 hover:border-[#10B981]/40'
                             }`}
                           >
                             {genre}
@@ -1852,8 +2013,8 @@ export default function CustomerDashboard({
                         placeholder="Favorite artists or mood (optional, e.g. Sauti Sol, Burna Boy, Frank Ocean)"
                         className="glass-input rounded-xl px-3.5 py-2 text-xs text-white placeholder:text-zinc-600"
                       />
-                      <div className="rounded-xl border border-white/10 bg-black/55 px-3 py-2 text-[11px] text-zinc-300">
-                        <span className="font-semibold text-[#00FF88]">Matched Voice: </span>
+                      <div className="rounded-xl border border-white/10 bg-[#0D121A]/85 px-3 py-2 text-[11px] text-zinc-300">
+                        <span className="font-semibold text-[#34D399]">Matched Voice: </span>
                         {previewMusicPersona(musicPreferences, favoriteArtists)}
                       </div>
                     </div>
@@ -1876,10 +2037,10 @@ export default function CustomerDashboard({
                       </select>
                     </div>
 
-                    <div className="rounded-xl border border-white/10 bg-black/40 p-3">
+                    <div className="rounded-xl border border-white/10 bg-[#0D121A]/85 p-3">
                       <div className="flex justify-between text-[11px]">
                         <span className="text-zinc-400">Casualness</span>
-                        <span className="font-mono text-[#00FF88]">{slangLevel}%</span>
+                        <span className="font-mono text-[#34D399]">{slangLevel}%</span>
                       </div>
                       <input
                         type="range"
@@ -1887,14 +2048,14 @@ export default function CustomerDashboard({
                         max={100}
                         value={slangLevel}
                         onChange={(e) => setSlangLevel(Number(e.target.value))}
-                        className="mt-2 w-full accent-[#00FF88]"
+                        className="mt-2 w-full accent-[#10B981]"
                       />
                     </div>
 
-                    <div className="rounded-xl border border-white/10 bg-black/40 p-3">
+                    <div className="rounded-xl border border-white/10 bg-[#0D121A]/85 p-3">
                       <div className="flex justify-between text-[11px]">
                         <span className="text-zinc-400">Playfulness</span>
-                        <span className="font-mono text-[#00FF88]">{humorLevel}%</span>
+                        <span className="font-mono text-[#34D399]">{humorLevel}%</span>
                       </div>
                       <input
                         type="range"
@@ -1902,14 +2063,14 @@ export default function CustomerDashboard({
                         max={100}
                         value={humorLevel}
                         onChange={(e) => setHumorLevel(Number(e.target.value))}
-                        className="mt-2 w-full accent-[#00FF88]"
+                        className="mt-2 w-full accent-[#10B981]"
                       />
                     </div>
 
-                    <div className="rounded-xl border border-white/10 bg-black/40 p-3">
+                    <div className="rounded-xl border border-white/10 bg-[#0D121A]/85 p-3">
                       <div className="flex justify-between text-[11px]">
                         <span className="text-zinc-400">Answer Detail</span>
-                        <span className="font-mono text-[#00A3FF]">{depthLevel}%</span>
+                        <span className="font-mono text-[#38BDF8]">{depthLevel}%</span>
                       </div>
                       <input
                         type="range"
@@ -1917,7 +2078,7 @@ export default function CustomerDashboard({
                         max={100}
                         value={depthLevel}
                         onChange={(e) => setDepthLevel(Number(e.target.value))}
-                        className="mt-2 w-full accent-[#00A3FF]"
+                        className="mt-2 w-full accent-[#38BDF8]"
                       />
                     </div>
                   </div>
@@ -1932,7 +2093,7 @@ export default function CustomerDashboard({
                     <button
                       type="submit"
                       disabled={surveyTraining || surveyInterests.length === 0}
-                      className="neon-glow-btn inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#00FF88] px-5 py-2.5 text-xs font-semibold text-black disabled:opacity-50"
+                      className="neon-glow-btn inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#10B981] px-5 py-2.5 text-xs font-semibold text-[#04120B] disabled:opacity-50"
                     >
                       <Sparkles className="h-3.5 w-3.5" />
                       {surveyTraining ? 'Researching & Updating...' : 'Research Topics & Update Style'}
@@ -1947,9 +2108,9 @@ export default function CustomerDashboard({
                 )}
 
                 {surveyResult && (
-                  <div className="space-y-4 rounded-xl border border-[#00FF88]/30 bg-black/60 p-4 text-xs">
+                  <div className="space-y-4 rounded-xl border border-[#10B981]/30 bg-[#0D121A]/85 p-4 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
-                      <span className="font-semibold text-[#00FF88]">
+                      <span className="font-semibold text-[#34D399]">
                         Updated Assistant Profile ({surveyResult.engineUsed})
                       </span>
                       <span className="font-mono text-[11px] text-zinc-400">
@@ -1960,7 +2121,7 @@ export default function CustomerDashboard({
 
                     {surveyResult.musicPersonaSummary && (
                       <p className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-[11px] text-zinc-200">
-                        <span className="font-semibold text-[#00FF88]">Music Profile: </span>
+                        <span className="font-semibold text-[#34D399]">Music Profile: </span>
                         {surveyResult.musicPersonaSummary}
                       </p>
                     )}
@@ -1976,11 +2137,11 @@ export default function CustomerDashboard({
                         <div key={stat.label} className="rounded-lg border border-white/10 bg-white/[0.03] p-2.5">
                           <div className="flex justify-between text-[11px]">
                             <span className="text-zinc-400">{stat.label}</span>
-                            <span className="font-mono font-semibold text-[#00FF88]">{stat.val}%</span>
+                            <span className="font-mono font-semibold text-[#34D399]">{stat.val}%</span>
                           </div>
                           <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
                             <div
-                              className="h-full rounded-full bg-[#00FF88]"
+                              className="h-full rounded-full bg-[#10B981]"
                               style={{ width: `${stat.val}%` }}
                             />
                           </div>
@@ -1998,7 +2159,7 @@ export default function CustomerDashboard({
                               href={src.url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-black/50 px-2.5 py-1 text-[11px] text-[#00A3FF] hover:border-[#00A3FF]"
+                              className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#0D121A]/85 px-2.5 py-1 text-[11px] text-[#38BDF8] hover:border-[#38BDF8]"
                             >
                               <ExternalLink className="h-3 w-3" />
                               <span className="max-w-[180px] truncate">{src.title}</span>
@@ -2028,7 +2189,7 @@ export default function CustomerDashboard({
                     {failedMessages.slice(0, 5).map((fm) => (
                       <div
                         key={fm.id}
-                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-black/50 p-3"
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#0D121A]/85 p-3"
                       >
                         <div className="min-w-0 flex-1">
                           <p className="font-mono text-white">
@@ -2041,7 +2202,7 @@ export default function CustomerDashboard({
                           type="button"
                           disabled={retryingFailedId === fm.id}
                           onClick={() => void retryFailedMessage(fm.id)}
-                          className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-[#00FF88]/40 bg-[#00FF88]/10 px-3 py-1.5 font-semibold text-[#00FF88] hover:bg-[#00FF88] hover:text-black disabled:opacity-50"
+                          className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-[#10B981]/40 bg-[#10B981]/10 px-3 py-1.5 font-semibold text-[#34D399] hover:bg-[#10B981] hover:text-[#04120B] disabled:opacity-50"
                         >
                           <RotateCcw className={`h-3.5 w-3.5 ${retryingFailedId === fm.id ? 'animate-spin' : ''}`} />
                           Retry Now
@@ -2063,12 +2224,12 @@ export default function CustomerDashboard({
                   </p>
                 </div>
                 <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-                  <div className="flex rounded-xl border border-white/10 bg-black/50 p-0.5 text-xs">
+                  <div className="flex rounded-xl border border-white/10 bg-[#0D121A]/85 p-0.5 text-xs">
                     <button
                       type="button"
                       onClick={() => setMsgViewMode('threads')}
                       className={`min-h-[36px] rounded-lg px-3 py-1 font-semibold transition-colors ${
-                        msgViewMode === 'threads' ? 'bg-[#00FF88] text-black' : 'text-zinc-400 hover:text-white'
+                        msgViewMode === 'threads' ? 'bg-[#10B981] text-[#04120B]' : 'text-zinc-400 hover:text-white'
                       }`}
                     >
                       Chats
@@ -2077,7 +2238,7 @@ export default function CustomerDashboard({
                       type="button"
                       onClick={() => setMsgViewMode('table')}
                       className={`min-h-[36px] rounded-lg px-3 py-1 font-semibold transition-colors ${
-                        msgViewMode === 'table' ? 'bg-[#00FF88] text-black' : 'text-zinc-400 hover:text-white'
+                        msgViewMode === 'table' ? 'bg-[#10B981] text-[#04120B]' : 'text-zinc-400 hover:text-white'
                       }`}
                     >
                       All Log
@@ -2106,7 +2267,7 @@ export default function CustomerDashboard({
                   <button
                     type="button"
                     onClick={() => void loadMessages()}
-                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-black/50 text-zinc-300 hover:border-[#00FF88] hover:text-[#00FF88]"
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-[#0D121A]/85 text-zinc-300 hover:border-[#10B981] hover:text-[#34D399]"
                     aria-label="Refresh messages"
                   >
                     <RefreshCw className="h-4 w-4" />
@@ -2128,7 +2289,7 @@ export default function CustomerDashboard({
                           setSelectedContact('__new__');
                           setMsgError('');
                         }}
-                        className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#00FF88]/40 bg-[#00FF88]/10 px-3 py-1 text-xs font-semibold text-[#00FF88] hover:bg-[#00FF88] hover:text-black"
+                        className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#10B981]/40 bg-[#10B981]/10 px-3 py-1 text-xs font-semibold text-[#34D399] hover:bg-[#10B981] hover:text-[#04120B]"
                       >
                         <Plus className="h-3.5 w-3.5" /> New Chat
                       </button>
@@ -2148,8 +2309,8 @@ export default function CustomerDashboard({
                           onClick={() => setThreadScope(sc.id)}
                           className={`rounded-lg px-2.5 py-1 font-medium transition-colors ${
                             threadScope === sc.id
-                              ? 'bg-[#00FF88] font-semibold text-black'
-                              : 'border border-white/10 bg-black/40 text-zinc-400 hover:text-white'
+                              ? 'bg-[#10B981] font-semibold text-[#04120B]'
+                              : 'border border-white/10 bg-[#0D121A]/85 text-zinc-400 hover:text-white'
                           }`}
                         >
                           {sc.label}
@@ -2159,13 +2320,13 @@ export default function CustomerDashboard({
 
                     <div className="max-h-[220px] space-y-2 overflow-y-auto pr-1 lg:max-h-[440px]">
                       {conversationThreads.length === 0 ? (
-                        <div className="rounded-xl border border-white/10 bg-black/40 p-5 text-center text-sm text-zinc-400">
+                        <div className="rounded-xl border border-white/10 bg-[#0D121A]/85 p-5 text-center text-sm text-zinc-400">
                           <p>No conversations matching filter.</p>
                           {waStatus !== 'connected' && (
                             <button
                               type="button"
                               onClick={() => setTab('whatsapp')}
-                              className="neon-glow-btn mt-3 min-h-[40px] rounded-xl bg-[#00FF88] px-4 py-2 text-xs font-semibold text-black"
+                              className="neon-glow-btn mt-3 min-h-[40px] rounded-xl bg-[#10B981] px-4 py-2 text-xs font-semibold text-[#04120B]"
                             >
                               Connect WhatsApp
                             </button>
@@ -2185,12 +2346,12 @@ export default function CustomerDashboard({
                               className={`min-h-[52px] w-full rounded-xl p-3 text-left text-sm transition-all ${
                                 active
                                   ? 'neon-glow-card'
-                                  : 'border border-white/10 bg-black/45 hover:border-[#00FF88]/40'
+                                  : 'border border-white/10 bg-[#0D121A]/85 hover:border-[#10B981]/40'
                               }`}
                             >
                               <div className="flex items-center justify-between gap-2">
                                 <span className="flex min-w-0 items-center gap-1.5 truncate font-mono font-semibold text-white">
-                                  {t.isGroup && <Users className="h-3.5 w-3.5 shrink-0 text-[#00A3FF]" />}
+                                  {t.isGroup && <Users className="h-3.5 w-3.5 shrink-0 text-[#38BDF8]" />}
                                   <span className="truncate">
                                     {personalityStudio.contactOverrides[t.remoteJid]?.label ||
                                       personalityStudio.groupInstructions[t.remoteJid]?.groupName ||
@@ -2211,7 +2372,7 @@ export default function CustomerDashboard({
                   </div>
 
                   {/* Active Thread & Composer */}
-                  <div className="flex flex-col justify-between rounded-xl border border-white/10 bg-black/50 p-3.5 sm:p-4 lg:col-span-8">
+                  <div className="flex flex-col justify-between rounded-xl border border-white/10 bg-[#0D121A]/85 p-3.5 sm:p-4 lg:col-span-8">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
                       {activeThreadContact === '__new__' ? (
                         <input
@@ -2239,7 +2400,7 @@ export default function CustomerDashboard({
                               onClick={() =>
                                 void summarizeConversation(activeThreadContact, activeThreadInfo.label)
                               }
-                              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#00A3FF]/40 bg-[#00A3FF]/10 px-2.5 py-1 text-xs font-semibold text-[#00A3FF] hover:bg-[#00A3FF]/20 disabled:opacity-45"
+                              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#38BDF8]/40 bg-[#38BDF8]/10 px-2.5 py-1 text-xs font-semibold text-[#38BDF8] hover:bg-[#38BDF8]/20 disabled:opacity-45"
                             >
                               <FileText className="h-3.5 w-3.5" />
                               {summarizingJid === activeThreadContact ? 'Summarizing...' : 'Summarize Chat'}
@@ -2249,8 +2410,8 @@ export default function CustomerDashboard({
                               onClick={() => setShowContactRules((v) => !v)}
                               className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
                                 showContactRules
-                                  ? 'border-[#00FF88] bg-[#00FF88]/15 text-[#00FF88]'
-                                  : 'border-white/15 bg-black/40 text-zinc-300 hover:border-[#00FF88]/50'
+                                  ? 'border-[#10B981] bg-[#10B981]/15 text-[#34D399]'
+                                  : 'border-white/15 bg-[#0D121A]/85 text-zinc-300 hover:border-[#10B981]/50'
                               }`}
                             >
                               <Sliders className="h-3.5 w-3.5" />
@@ -2262,9 +2423,9 @@ export default function CustomerDashboard({
                     </div>
 
                     {showContactRules && activeThreadContact !== '__new__' && (
-                      <div className="mt-3 space-y-2.5 rounded-xl border border-[#00FF88]/30 bg-black/65 p-3.5 text-xs">
+                      <div className="mt-3 space-y-2.5 rounded-xl border border-[#10B981]/30 bg-[#0D121A]/85 p-3.5 text-xs">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-semibold text-[#00FF88]">
+                          <span className="font-semibold text-[#34D399]">
                             {activeThreadInfo.isGroup ? 'Group-Specific AI Rules' : 'Contact-Specific AI Personality'}
                           </span>
                           <label className="flex cursor-pointer items-center gap-1.5 text-zinc-300">
@@ -2283,7 +2444,7 @@ export default function CustomerDashboard({
                                   },
                                 }))
                               }
-                              className="accent-[#00FF88]"
+                              className="accent-[#10B981]"
                             />
                             Pause Auto-Replies for this chat
                           </label>
@@ -2365,7 +2526,7 @@ export default function CustomerDashboard({
                                     },
                                   }))
                                 }
-                                className="accent-[#00FF88]"
+                                className="accent-[#10B981]"
                               />
                               Reply only when bot is mentioned
                             </label>
@@ -2412,8 +2573,8 @@ export default function CustomerDashboard({
                     )}
 
                     {activeThreadSummary && (
-                      <div className="mt-3 rounded-xl border border-[#00A3FF]/35 bg-[#00A3FF]/10 p-3 text-xs">
-                        <div className="flex items-center justify-between gap-2 text-[#00A3FF]">
+                      <div className="mt-3 rounded-xl border border-[#38BDF8]/35 bg-[#38BDF8]/10 p-3 text-xs">
+                        <div className="flex items-center justify-between gap-2 text-[#38BDF8]">
                           <span className="font-semibold">Saved Conversation Summary</span>
                           <span className="font-mono text-[10px]">
                             {new Date(activeThreadSummary.updatedAt).toLocaleString()}
@@ -2441,7 +2602,7 @@ export default function CustomerDashboard({
                             <div
                               className={`max-w-[88%] rounded-2xl px-4 py-2.5 ${
                                 m.direction === 'outbound'
-                                  ? 'border border-[#00FF88]/40 bg-[#00FF88]/10 text-zinc-100'
+                                  ? 'border border-[#10B981]/40 bg-[#10B981]/10 text-zinc-100'
                                   : 'border border-white/10 bg-white/[0.04] text-zinc-200'
                               }`}
                             >
@@ -2480,7 +2641,7 @@ export default function CustomerDashboard({
                             !replyText.trim() ||
                             (activeThreadContact === '__new__' && !newRecipient.trim())
                           }
-                          className="neon-glow-btn inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-[#00FF88] px-4 py-2 text-sm font-semibold text-black disabled:opacity-40"
+                          className="neon-glow-btn inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-[#10B981] px-4 py-2 text-sm font-semibold text-[#04120B] disabled:opacity-40"
                         >
                           <Send className="h-4 w-4" />
                           <span>{sendingMsg ? 'Sending...' : 'Send'}</span>
@@ -2500,7 +2661,7 @@ export default function CustomerDashboard({
                     <button
                       type="button"
                       onClick={() => setTab('whatsapp')}
-                      className="neon-glow-btn mt-4 min-h-[44px] rounded-xl bg-[#00FF88] px-5 py-2.5 text-sm font-semibold text-black"
+                      className="neon-glow-btn mt-4 min-h-[44px] rounded-xl bg-[#10B981] px-5 py-2.5 text-sm font-semibold text-[#04120B]"
                     >
                       Connect WhatsApp
                     </button>
@@ -2522,7 +2683,7 @@ export default function CustomerDashboard({
                         <tr key={m.id}>
                           <td
                             className={`py-2.5 pr-4 font-mono font-medium ${
-                              m.direction === 'inbound' ? 'text-[#00A3FF]' : 'text-[#00FF88]'
+                              m.direction === 'inbound' ? 'text-[#38BDF8]' : 'text-[#34D399]'
                             }`}
                           >
                             {m.direction.toUpperCase()}
@@ -2582,7 +2743,7 @@ export default function CustomerDashboard({
                 </div>
 
                 {payNotice && (
-                  <p className="mt-4 rounded-xl border border-[#00FF88]/40 bg-black/60 px-4 py-3 text-sm text-[#00FF88]">
+                  <p className="mt-4 rounded-xl border border-[#10B981]/40 bg-[#0D121A]/85 px-4 py-3 text-sm text-[#34D399]">
                     {payNotice}
                   </p>
                 )}
@@ -2595,13 +2756,13 @@ export default function CustomerDashboard({
                         key={p.id}
                         className={`flex flex-col justify-between rounded-xl border p-4 ${
                           isFree
-                            ? 'border-[#00FF88]/35 bg-[#00FF88]/[0.06]'
-                            : 'border-white/10 bg-black/50'
+                            ? 'border-[#10B981]/35 bg-[#10B981]/[0.06]'
+                            : 'border-white/10 bg-[#0D121A]/85'
                         }`}
                       >
                         <div>
                           <p className="text-base font-semibold text-white">{p.name}</p>
-                          <p className="mt-1 font-mono text-xl font-semibold tabular-nums text-[#00FF88]">
+                          <p className="mt-1 font-mono text-xl font-semibold tabular-nums text-[#34D399]">
                             {isFree ? 'FREE' : `KES ${p.priceKes.toLocaleString()}`}{' '}
                             <span className="text-xs font-normal text-zinc-400">
                               / {p.durationDays}d
@@ -2616,7 +2777,7 @@ export default function CustomerDashboard({
                           type="button"
                           disabled={payingPlanId !== null}
                           onClick={() => initiatePayment(p)}
-                          className="neon-glow-btn mt-4 min-h-[44px] w-full rounded-xl bg-[#00FF88] py-2.5 text-sm font-semibold text-black disabled:opacity-50"
+                          className="neon-glow-btn mt-4 min-h-[44px] w-full rounded-xl bg-[#10B981] py-2.5 text-sm font-semibold text-[#04120B] disabled:opacity-50"
                         >
                           {payingPlanId === p.id
                             ? isFree
@@ -2637,16 +2798,16 @@ export default function CustomerDashboard({
                   Account Settings &amp; Usage Summary
                 </h3>
                 <div className="mt-4 grid gap-4 text-xs sm:grid-cols-2 lg:grid-cols-4">
-                  <div className="rounded-xl border border-white/10 bg-black/45 p-3.5">
+                  <div className="rounded-xl border border-white/10 bg-[#0D121A]/85 p-3.5">
                     <p className="text-zinc-400">Account Profile</p>
                     <p className="mt-1 font-semibold text-white">{user.fullName}</p>
                     <p className="mt-0.5 font-mono text-zinc-400">
                       {user.phone ? `+${user.phone}` : user.email || 'Active Account'}
                     </p>
                   </div>
-                  <div className="rounded-xl border border-white/10 bg-black/45 p-3.5">
+                  <div className="rounded-xl border border-white/10 bg-[#0D121A]/85 p-3.5">
                     <p className="text-zinc-400">Message Volume</p>
-                    <p className="mt-1 font-mono text-base font-semibold text-[#00FF88]">
+                    <p className="mt-1 font-mono text-base font-semibold text-[#34D399]">
                       {recentMessages.length} synced
                     </p>
                     <p className="mt-0.5 font-mono text-zinc-400">
@@ -2654,9 +2815,9 @@ export default function CustomerDashboard({
                       {recentMessages.filter((m) => m.direction === 'outbound').length} outbound
                     </p>
                   </div>
-                  <div className="rounded-xl border border-white/10 bg-black/45 p-3.5">
+                  <div className="rounded-xl border border-white/10 bg-[#0D121A]/85 p-3.5">
                     <p className="text-zinc-400">Long-Term Memory</p>
-                    <p className="mt-1 font-mono text-base font-semibold text-[#00A3FF]">
+                    <p className="mt-1 font-mono text-base font-semibold text-[#38BDF8]">
                       {knowledgeDocs.filter((d) => d.status === 'ready').length} docs
                     </p>
                     <p className="mt-0.5 font-mono text-zinc-400">
@@ -2664,9 +2825,9 @@ export default function CustomerDashboard({
                       {Object.keys(personalityStudio.contactOverrides).length} contact rules
                     </p>
                   </div>
-                  <div className="rounded-xl border border-white/10 bg-black/45 p-3.5">
+                  <div className="rounded-xl border border-white/10 bg-[#0D121A]/85 p-3.5">
                     <p className="text-zinc-400">Subscription Status</p>
-                    <p className="mt-1 font-mono text-base font-semibold text-[#00FF88]">
+                    <p className="mt-1 font-mono text-base font-semibold text-[#34D399]">
                       {subStatus === 'pending_trial' ? 'FREE ACTIVE' : subStatus.replace(/_/g, ' ').toUpperCase()}
                     </p>
                     <p className="mt-0.5 font-mono text-zinc-400">
@@ -2707,7 +2868,7 @@ export default function CustomerDashboard({
                             </td>
                             <td
                               className={`text-right font-mono font-semibold ${
-                                p.status === 'CONFIRMED' ? 'text-[#00FF88]' : 'text-zinc-400'
+                                p.status === 'CONFIRMED' ? 'text-[#34D399]' : 'text-zinc-400'
                               }`}
                             >
                               <div className="inline-flex items-center gap-2">
@@ -2716,7 +2877,7 @@ export default function CustomerDashboard({
                                   <button
                                     type="button"
                                     onClick={() => void checkPaymentStatus(p.id)}
-                                    className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1 text-xs font-normal text-[#00FF88] hover:border-[#00FF88]"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1 text-xs font-normal text-[#34D399] hover:border-[#10B981]"
                                   >
                                     <RefreshCw className="h-3 w-3" /> Verify M-Pesa
                                   </button>
@@ -2729,6 +2890,250 @@ export default function CustomerDashboard({
                     </table>
                   </div>
                 )}
+              </section>
+            </div>
+          )}
+          {tab === 'settings' && (
+            <div className="space-y-4 sm:space-y-6">
+              {mustSetPassword && (
+                <div className="rounded-2xl border border-[#10B981]/45 bg-[#10B981]/12 p-4 text-sm text-[#34D399]">
+                  <p className="font-semibold text-white">WhatsApp recovery verified — set your new password</p>
+                  <p className="mt-1 text-xs text-slate-200">
+                    You are signed in for 25 days. Create a new password below so you can sign in normally anytime.
+                  </p>
+                </div>
+              )}
+
+              <div className="grid gap-4 lg:grid-cols-2 lg:gap-6">
+                {/* Change / Set Password Card */}
+                <section className="neon-glow-card rounded-2xl p-4 sm:p-6">
+                  <div className="flex items-center gap-3 border-b border-white/10 pb-3.5">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#10B981]/30 bg-[#10B981]/10 text-[#34D399]">
+                      <KeyRound className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <h2 className="font-display text-base font-semibold text-white sm:text-lg">
+                        {mustSetPassword ? 'Set New Account Password' : 'Change Password'}
+                      </h2>
+                      <p className="text-xs text-slate-400">
+                        {mustSetPassword
+                          ? 'No old password required right now.'
+                          : 'Keep your workspace protected while staying signed in for 25 days.'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <form onSubmit={handleChangePassword} className="mt-4 space-y-3.5">
+                    {!mustSetPassword && (
+                      <div>
+                        <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                          Current Password
+                        </label>
+                        <div className="relative">
+                          <Lock className="pointer-events-none absolute top-3.5 left-3.5 h-4 w-4 text-slate-500" />
+                          <input
+                            type="password"
+                            required
+                            autoComplete="current-password"
+                            placeholder="Enter current password"
+                            value={currentPassword}
+                            onChange={(e) => setCurrentPassword(e.target.value)}
+                            className="glass-input min-h-[44px] w-full rounded-xl py-2.5 pr-4 pl-10 text-sm text-white placeholder:text-slate-500"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="mb-1.5 block text-xs font-medium text-slate-300">New Password</label>
+                      <div className="relative">
+                        <KeyRound className="pointer-events-none absolute top-3.5 left-3.5 h-4 w-4 text-slate-500" />
+                        <input
+                          type="password"
+                          required
+                          minLength={6}
+                          autoComplete="new-password"
+                          placeholder="At least 6 characters"
+                          value={newPassword}
+                          onChange={(e) => setNewPassword(e.target.value)}
+                          className="glass-input min-h-[44px] w-full rounded-xl py-2.5 pr-4 pl-10 text-sm text-white placeholder:text-slate-500"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                        Confirm New Password
+                      </label>
+                      <div className="relative">
+                        <Lock className="pointer-events-none absolute top-3.5 left-3.5 h-4 w-4 text-slate-500" />
+                        <input
+                          type="password"
+                          required
+                          minLength={6}
+                          autoComplete="new-password"
+                          placeholder="Re-enter new password"
+                          value={confirmPassword}
+                          onChange={(e) => setConfirmPassword(e.target.value)}
+                          className="glass-input min-h-[44px] w-full rounded-xl py-2.5 pr-4 pl-10 text-sm text-white placeholder:text-slate-500"
+                        />
+                      </div>
+                    </div>
+
+                    {pwError && (
+                      <p className="rounded-xl border border-red-900/60 bg-red-950/35 px-3.5 py-2.5 text-xs text-red-400">
+                        {pwError}
+                      </p>
+                    )}
+
+                    {pwNotice && (
+                      <p className="rounded-xl border border-[#10B981]/35 bg-[#10B981]/12 px-3.5 py-2.5 text-xs text-[#34D399]">
+                        {pwNotice}
+                      </p>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={pwSaving}
+                      className="neon-glow-btn inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#10B981] px-4 py-2.5 text-sm font-semibold text-[#04120B] hover:bg-[#34D399] disabled:opacity-50"
+                    >
+                      {pwSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+                      {pwSaving ? 'Saving Password...' : mustSetPassword ? 'Save New Password' : 'Update Password'}
+                    </button>
+                  </form>
+                </section>
+
+                {/* Relink Last Connected WhatsApp Device Card */}
+                <section className="glass-card flex flex-col justify-between rounded-2xl p-4 sm:p-6">
+                  <div>
+                    <div className="flex items-center gap-3 border-b border-white/10 pb-3.5">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#38BDF8]/30 bg-[#38BDF8]/10 text-[#38BDF8]">
+                        <Smartphone className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <h2 className="font-display text-base font-semibold text-white sm:text-lg">
+                          Relink Last WhatsApp Device
+                        </h2>
+                        <p className="text-xs text-slate-400">
+                          Reconnect quickly using your saved WhatsApp number.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 space-y-2.5 rounded-xl border border-white/10 bg-[#0D121A]/85 p-3.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-400">Saved Device Number</span>
+                        <span className="font-mono font-semibold text-white">
+                          {waLastPhone || user.phone ? `+${waLastPhone || user.phone}` : 'Not linked yet'}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-400">Connection Status</span>
+                        <span
+                          className={`font-mono font-semibold uppercase ${
+                            waStatus === 'connected' ? 'text-[#34D399]' : 'text-amber-300'
+                          }`}
+                        >
+                          {waStatus.replace(/_/g, ' ')}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-400">Last Linked</span>
+                        <span className="font-mono text-slate-300">
+                          {waLastConnectedAt ? new Date(waLastConnectedAt).toLocaleString() : 'Ready to pair'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {relinkError && (
+                      <p className="mt-3 rounded-xl border border-red-900/60 bg-red-950/35 px-3.5 py-2.5 text-xs text-red-400">
+                        {relinkError}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="mt-4 flex flex-col gap-2.5 sm:flex-row">
+                    <button
+                      type="button"
+                      disabled={relinkingWa}
+                      onClick={() => void handleRelinkLastDevice()}
+                      className="neon-glow-btn inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#10B981] px-4 py-2.5 text-xs font-semibold text-[#04120B] hover:bg-[#34D399] disabled:opacity-50"
+                    >
+                      {relinkingWa ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+                      {relinkingWa
+                        ? 'Requesting Code...'
+                        : waLastPhone || user.phone
+                          ? `Relink +${waLastPhone || user.phone}`
+                          : 'Link WhatsApp Device'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTab('whatsapp');
+                        setWaSubView('device');
+                      }}
+                      className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2.5 text-xs font-semibold text-slate-200 hover:border-[#38BDF8] hover:text-[#38BDF8]"
+                    >
+                      Open Linker / QR
+                    </button>
+                  </div>
+                </section>
+              </div>
+
+              {/* Account Info, Mobile Preferences & App Controls */}
+              <section className="glass-card rounded-2xl p-4 sm:p-6">
+                <h3 className="border-b border-white/10 pb-3 text-sm font-semibold text-white">
+                  Account, Display &amp; Mobile App Settings
+                </h3>
+
+                <div className="mt-4 grid gap-3 text-xs sm:grid-cols-3">
+                  <div className="rounded-xl border border-white/10 bg-[#0D121A]/80 p-3.5">
+                    <p className="text-slate-400">Signed-In User</p>
+                    <p className="mt-1 font-semibold text-white">{user.fullName}</p>
+                    <p className="mt-0.5 font-mono text-slate-400">
+                      {user.phone ? `+${user.phone}` : user.email || 'Active'}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-white/10 bg-[#0D121A]/80 p-3.5">
+                    <p className="text-slate-400">Session Persistence</p>
+                    <p className="mt-1 font-mono font-semibold text-[#34D399]">25 Days Remembered</p>
+                    <p className="mt-0.5 text-slate-400">Auto-refreshed across reloads &amp; Android</p>
+                  </div>
+                  <div className="rounded-xl border border-white/10 bg-[#0D121A]/80 p-3.5">
+                    <p className="text-slate-400">Active Plan</p>
+                    <p className="mt-1 font-mono font-semibold text-[#38BDF8]">
+                      {subStatus === 'pending_trial' ? 'FREE ACTIVE' : subStatus.replace(/_/g, ' ').toUpperCase()}
+                    </p>
+                    <p className="mt-0.5 text-slate-400">
+                      {subEnd ? `Renews ${new Date(subEnd).toLocaleDateString()}` : 'Always-On Trial/Free Tier'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <TextSizeControl />
+                    <PWAInstallButton />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {onOpenAdmin && (
+                      <button
+                        type="button"
+                        onClick={onOpenAdmin}
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#10B981]/35 bg-[#10B981]/10 px-3.5 py-2 text-xs font-semibold text-[#34D399] hover:bg-[#10B981]/20"
+                      >
+                        <ShieldCheck className="h-4 w-4" /> Open Admin Console
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={onLogout}
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-red-900/60 bg-red-950/30 px-4 py-2 text-xs font-semibold text-red-300 hover:bg-red-950/60"
+                    >
+                      <LogOut className="h-4 w-4" /> Sign Out
+                    </button>
+                  </div>
+                </div>
               </section>
             </div>
           )}

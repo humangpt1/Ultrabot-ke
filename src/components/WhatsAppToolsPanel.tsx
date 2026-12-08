@@ -721,7 +721,7 @@ export default function WhatsAppToolsPanel({
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-1 rounded-xl border border-white/10 bg-black/50 p-1 text-xs">
+        <div className="flex flex-wrap gap-1 rounded-xl border border-white/10 bg-[#0D121A]/85 p-1 text-xs">
           {(
             [
               { id: 'contacts', label: 'Contacts & LIDs', icon: <Users className="h-3.5 w-3.5" /> },
@@ -737,7 +737,7 @@ export default function WhatsAppToolsPanel({
               onClick={() => setSubTab(t.id)}
               className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 font-medium transition-colors ${
                 subTab === t.id
-                  ? 'bg-[#00FF88] font-semibold text-black'
+                  ? 'bg-[#10B981] font-semibold text-[#04120B]'
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
@@ -749,7 +749,7 @@ export default function WhatsAppToolsPanel({
       </div>
 
       {notice && (
-        <p className="mt-3 rounded-xl border border-[#00FF88]/40 bg-[#00FF88]/10 px-3.5 py-2 text-xs text-[#00FF88]">
+        <p className="mt-3 rounded-xl border border-[#10B981]/40 bg-[#10B981]/10 px-3.5 py-2 text-xs text-[#34D399]">
           {notice}
         </p>
       )}
@@ -776,7 +776,7 @@ export default function WhatsAppToolsPanel({
               else if (subTab === 'schedules') void loadSchedulesAndRetries();
               else void loadSettings();
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-black/50 px-3 py-1.5 font-medium text-white hover:border-[#00FF88]"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#0D121A]/85 px-3 py-1.5 font-medium text-white hover:border-[#10B981]"
           >
             <RefreshCw className="h-3.5 w-3.5" /> Retry Check
           </button>
@@ -808,7 +808,7 @@ export default function WhatsAppToolsPanel({
                   onClick={() => setContactFilter(f.id)}
                   className={`rounded-lg px-2.5 py-1 font-medium tabular-nums ${
                     contactFilter === f.id
-                      ? 'bg-[#00FF88]/20 text-[#00FF88] ring-1 ring-[#00FF88]/40'
+                      ? 'bg-[#10B981]/20 text-[#34D399] ring-1 ring-[#10B981]/40'
                       : 'border border-white/10 text-zinc-400 hover:text-white'
                   }`}
                 >
@@ -831,7 +831,7 @@ export default function WhatsAppToolsPanel({
                 type="button"
                 disabled={syncingContacts}
                 onClick={() => void syncContacts()}
-                className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#00FF88] px-3 text-xs font-semibold text-black disabled:opacity-50"
+                className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#10B981] px-3 text-xs font-semibold text-[#04120B] disabled:opacity-50"
               >
                 {syncingContacts ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
                 {syncingContacts ? 'Syncing...' : 'Sync Contacts'}
@@ -842,11 +842,11 @@ export default function WhatsAppToolsPanel({
           {loadingContacts ? (
             <CompactListSkeleton rows={4} />
           ) : contacts.length === 0 ? (
-            <p className="rounded-xl border border-white/10 bg-black/40 p-6 text-center text-xs text-zinc-500">
+            <p className="rounded-xl border border-white/10 bg-[#0D121A]/85 p-6 text-center text-xs text-zinc-500">
               No contacts synced yet. Link WhatsApp and click Sync Contacts.
             </p>
           ) : (
-            <div className="max-h-[340px] divide-y divide-white/[0.06] overflow-y-auto rounded-xl border border-white/10 bg-black/45 text-xs">
+            <div className="max-h-[340px] divide-y divide-white/[0.06] overflow-y-auto rounded-xl border border-white/10 bg-[#0D121A]/85 text-xs">
               {contacts.map((c) => {
                 const display =
                   c.displayName || c.verifiedName || c.notifyName || (c.phoneNumber ? `+${c.phoneNumber}` : 'WhatsApp Contact');
@@ -863,7 +863,7 @@ export default function WhatsAppToolsPanel({
                       </p>
                     </div>
                     <div className="flex items-center gap-1.5">
-                      {updatingContactId === c.id && <Loader2 className="h-3 w-3 animate-spin text-[#00FF88]" />}
+                      {updatingContactId === c.id && <Loader2 className="h-3 w-3 animate-spin text-[#34D399]" />}
                       <select
                         value={c.statusWatchMode}
                         disabled={updatingContactId === c.id}
@@ -890,7 +890,7 @@ export default function WhatsAppToolsPanel({
       {subTab === 'statuses' && !upgradeRequired && (
         <div className="mt-4 space-y-4">
           {statusPrefs && (
-            <div className="space-y-3 rounded-xl border border-white/10 bg-black/45 p-3.5 text-xs">
+            <div className="space-y-3 rounded-xl border border-white/10 bg-[#0D121A]/85 p-3.5 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-3">
                   <select
@@ -950,7 +950,7 @@ export default function WhatsAppToolsPanel({
                       type="button"
                       onClick={() => setStatusFilter(mf)}
                       className={`rounded-md px-2 py-1 text-[11px] capitalize ${
-                        statusFilter === mf ? 'bg-[#00FF88] font-semibold text-black' : 'text-zinc-400 hover:text-white'
+                        statusFilter === mf ? 'bg-[#10B981] font-semibold text-[#04120B]' : 'text-zinc-400 hover:text-white'
                       }`}
                     >
                       {mf}
@@ -985,7 +985,7 @@ export default function WhatsAppToolsPanel({
                   type="button"
                   disabled={savingPrefs}
                   onClick={() => void saveReactionEmojiList()}
-                  className="h-8 whitespace-nowrap rounded-lg border border-[#00FF88]/40 bg-[#00FF88]/10 px-3 text-xs font-semibold text-[#00FF88] hover:bg-[#00FF88] hover:text-black disabled:opacity-50"
+                  className="h-8 whitespace-nowrap rounded-lg border border-[#10B981]/40 bg-[#10B981]/10 px-3 text-xs font-semibold text-[#34D399] hover:bg-[#10B981] hover:text-[#04120B] disabled:opacity-50"
                 >
                   Save Emojis
                 </button>
@@ -996,19 +996,19 @@ export default function WhatsAppToolsPanel({
           {loadingStatuses ? (
             <CompactListSkeleton rows={4} />
           ) : statuses.length === 0 ? (
-            <p className="rounded-xl border border-white/10 bg-black/40 p-6 text-center text-xs text-zinc-500">
+            <p className="rounded-xl border border-white/10 bg-[#0D121A]/85 p-6 text-center text-xs text-zinc-500">
               No active 24h status updates captured yet. View-once protected statuses are automatically skipped for privacy.
             </p>
           ) : (
             <div className="grid gap-2.5 sm:grid-cols-2">
               {statuses.map((st) => (
-                <div key={st.id} className="flex flex-col justify-between gap-2 rounded-xl border border-white/10 bg-black/45 p-3.5 text-xs">
+                <div key={st.id} className="flex flex-col justify-between gap-2 rounded-xl border border-white/10 bg-[#0D121A]/85 p-3.5 text-xs">
                   <div>
                     <div className="flex items-center justify-between gap-2">
                       <span className="truncate font-semibold text-white">
                         {st.senderName || (st.senderPhoneNumber ? `+${st.senderPhoneNumber}` : 'Unresolved LID')}
                       </span>
-                      <span className="font-mono text-[10px] uppercase text-[#00A3FF]">
+                      <span className="font-mono text-[10px] uppercase text-[#38BDF8]">
                         {st.mediaType}
                         {st.reactedEmoji ? ` · ${st.reactedEmoji}` : ''}
                       </span>
@@ -1031,7 +1031,7 @@ export default function WhatsAppToolsPanel({
                           title={`React ${em}`}
                           className={`rounded px-1.5 py-0.5 text-xs transition-colors ${
                             st.reactedEmoji === em
-                              ? 'bg-[#00FF88]/25 ring-1 ring-[#00FF88]/50'
+                              ? 'bg-[#10B981]/25 ring-1 ring-[#10B981]/50'
                               : 'bg-white/[0.04] hover:bg-white/[0.12]'
                           }`}
                         >
@@ -1043,7 +1043,7 @@ export default function WhatsAppToolsPanel({
                       type="button"
                       disabled={downloadingStatusId === st.id}
                       onClick={() => void downloadStatusToOwner(st.id)}
-                      className="inline-flex items-center gap-1 rounded-md border border-[#00FF88]/40 px-2.5 py-1 text-[11px] font-medium text-[#00FF88] hover:bg-[#00FF88] hover:text-black disabled:opacity-50"
+                      className="inline-flex items-center gap-1 rounded-md border border-[#10B981]/40 px-2.5 py-1 text-[11px] font-medium text-[#34D399] hover:bg-[#10B981] hover:text-[#04120B] disabled:opacity-50"
                     >
                       {downloadingStatusId === st.id ? (
                         <Loader2 className="h-3 w-3 animate-spin" />
@@ -1061,9 +1061,9 @@ export default function WhatsAppToolsPanel({
           )}
 
           {statusReactions.length > 0 && (
-            <div className="rounded-xl border border-white/10 bg-black/45 p-3.5 text-xs">
+            <div className="rounded-xl border border-white/10 bg-[#0D121A]/85 p-3.5 text-xs">
               <p className="mb-2 flex items-center gap-1.5 font-semibold text-white">
-                <Sparkles className="h-3.5 w-3.5 text-[#00FF88]" /> Recent Status Emoji Reactions ({statusReactions.length})
+                <Sparkles className="h-3.5 w-3.5 text-[#34D399]" /> Recent Status Emoji Reactions ({statusReactions.length})
               </p>
               <div className="max-h-44 divide-y divide-white/[0.06] overflow-y-auto">
                 {statusReactions.map((r) => (
@@ -1097,7 +1097,7 @@ export default function WhatsAppToolsPanel({
               type="button"
               onClick={() => void loadVaults()}
               disabled={loadingVaults}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/15 bg-black/50 px-3 text-xs font-medium text-white hover:border-[#00FF88]"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/15 bg-[#0D121A]/85 px-3 text-xs font-medium text-white hover:border-[#10B981]"
             >
               {loadingVaults ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
               Refresh Vaults
@@ -1109,10 +1109,10 @@ export default function WhatsAppToolsPanel({
           ) : (
             <div className="grid gap-4 lg:grid-cols-2">
               {/* View-Once Media Vault */}
-              <div className="space-y-2.5 rounded-xl border border-white/10 bg-black/45 p-3.5 text-xs">
+              <div className="space-y-2.5 rounded-xl border border-white/10 bg-[#0D121A]/85 p-3.5 text-xs">
                 <div className="flex items-center justify-between border-b border-white/10 pb-2">
                   <span className="flex items-center gap-1.5 font-semibold text-white">
-                    <EyeOff className="h-3.5 w-3.5 text-[#00FF88]" /> View-Once Media Vault ({viewOnceItems.length})
+                    <EyeOff className="h-3.5 w-3.5 text-[#34D399]" /> View-Once Media Vault ({viewOnceItems.length})
                   </span>
                   <span className="font-mono text-[10px] text-zinc-400">.vv list</span>
                 </div>
@@ -1123,12 +1123,12 @@ export default function WhatsAppToolsPanel({
                 ) : (
                   <div className="max-h-[420px] space-y-2.5 overflow-y-auto pr-1">
                     {viewOnceItems.map((item) => (
-                      <div key={item.id} className="space-y-2 rounded-lg border border-white/10 bg-black/60 p-3">
+                      <div key={item.id} className="space-y-2 rounded-lg border border-white/10 bg-[#0D121A]/85 p-3">
                         <div className="flex items-center justify-between gap-2">
                           <span className="truncate font-semibold text-white">
                             {item.senderName || item.senderJid.replace(/@.+$/, '')}
                           </span>
-                          <span className="font-mono text-[10px] uppercase text-[#00A3FF]">
+                          <span className="font-mono text-[10px] uppercase text-[#38BDF8]">
                             {item.mediaType}
                           </span>
                         </div>
@@ -1159,7 +1159,7 @@ export default function WhatsAppToolsPanel({
                               <a
                                 href={item.mediaDataUrl}
                                 download={`view-once-${item.id}`}
-                                className="inline-flex items-center gap-1 rounded border border-white/15 px-2 py-1 text-[11px] text-zinc-200 hover:border-[#00FF88]"
+                                className="inline-flex items-center gap-1 rounded border border-white/15 px-2 py-1 text-[11px] text-zinc-200 hover:border-[#10B981]"
                               >
                                 <Download className="h-3 w-3" /> Save File
                               </a>
@@ -1168,7 +1168,7 @@ export default function WhatsAppToolsPanel({
                               type="button"
                               disabled={forwardingViewOnceId === item.id}
                               onClick={() => void forwardViewOnceToWhatsApp(item.id)}
-                              className="inline-flex items-center gap-1 rounded border border-[#00FF88]/40 px-2 py-1 text-[11px] font-medium text-[#00FF88] hover:bg-[#00FF88] hover:text-black disabled:opacity-50"
+                              className="inline-flex items-center gap-1 rounded border border-[#10B981]/40 px-2 py-1 text-[11px] font-medium text-[#34D399] hover:bg-[#10B981] hover:text-[#04120B] disabled:opacity-50"
                             >
                               {forwardingViewOnceId === item.id ? (
                                 <Loader2 className="h-3 w-3 animate-spin" />
@@ -1188,10 +1188,10 @@ export default function WhatsAppToolsPanel({
               </div>
 
               {/* Anti-Delete Recovery Vault */}
-              <div className="space-y-2.5 rounded-xl border border-white/10 bg-black/45 p-3.5 text-xs">
+              <div className="space-y-2.5 rounded-xl border border-white/10 bg-[#0D121A]/85 p-3.5 text-xs">
                 <div className="flex items-center justify-between border-b border-white/10 pb-2">
                   <span className="flex items-center gap-1.5 font-semibold text-white">
-                    <ShieldCheck className="h-3.5 w-3.5 text-[#00A3FF]" /> Anti-Delete Recovery Vault ({antiDeleteItems.length})
+                    <ShieldCheck className="h-3.5 w-3.5 text-[#38BDF8]" /> Anti-Delete Recovery Vault ({antiDeleteItems.length})
                   </span>
                   <span className="font-mono text-[10px] text-zinc-400">.antidelete</span>
                 </div>
@@ -1211,7 +1211,7 @@ export default function WhatsAppToolsPanel({
                           <span className="font-mono text-[10px] uppercase text-amber-300">{ad.mediaType}</span>
                         </div>
                         {ad.textContent && (
-                          <p className="rounded-lg border border-white/10 bg-black/50 px-2.5 py-1.5 text-zinc-200">
+                          <p className="rounded-lg border border-white/10 bg-[#0D121A]/85 px-2.5 py-1.5 text-zinc-200">
                             {ad.textContent}
                           </p>
                         )}
@@ -1230,7 +1230,7 @@ export default function WhatsAppToolsPanel({
                             <a
                               href={ad.mediaDataUrl}
                               download={ad.fileName || `recovered-${ad.id}`}
-                              className="inline-flex items-center gap-1 rounded border border-[#00FF88]/40 px-2 py-0.5 text-[11px] text-[#00FF88] hover:bg-[#00FF88] hover:text-black"
+                              className="inline-flex items-center gap-1 rounded border border-[#10B981]/40 px-2 py-0.5 text-[11px] text-[#34D399] hover:bg-[#10B981] hover:text-[#04120B]"
                             >
                               <Download className="h-3 w-3" /> Download Media
                             </a>
@@ -1249,7 +1249,7 @@ export default function WhatsAppToolsPanel({
       {/* SCHEDULES & RETRIES */}
       {subTab === 'schedules' && !upgradeRequired && (
         <div className="mt-4 space-y-4">
-          <form onSubmit={createSchedule} className="grid gap-2.5 rounded-xl border border-white/10 bg-black/45 p-3.5 sm:grid-cols-12">
+          <form onSubmit={createSchedule} className="grid gap-2.5 rounded-xl border border-white/10 bg-[#0D121A]/85 p-3.5 sm:grid-cols-12">
             <input
               required
               placeholder="Recipient phone (e.g. 254712345678)"
@@ -1276,7 +1276,7 @@ export default function WhatsAppToolsPanel({
             <button
               type="submit"
               disabled={creatingSchedule}
-              className="inline-flex h-9 items-center justify-center gap-1 rounded-lg bg-[#00FF88] px-3 text-xs font-semibold text-black sm:col-span-3 disabled:opacity-50"
+              className="inline-flex h-9 items-center justify-center gap-1 rounded-lg bg-[#10B981] px-3 text-xs font-semibold text-[#04120B] sm:col-span-3 disabled:opacity-50"
             >
               {creatingSchedule ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CalendarClock className="h-3.5 w-3.5" />}
               Schedule Message
@@ -1294,7 +1294,7 @@ export default function WhatsAppToolsPanel({
             <CompactListSkeleton rows={4} />
           ) : (
             <div className="grid gap-4 lg:grid-cols-2">
-              <div className="space-y-2 rounded-xl border border-white/10 bg-black/45 p-3.5 text-xs">
+              <div className="space-y-2 rounded-xl border border-white/10 bg-[#0D121A]/85 p-3.5 text-xs">
                 <p className="font-semibold text-white">Scheduled Messages ({schedules.length})</p>
                 {schedules.length === 0 ? (
                   <p className="py-4 text-zinc-500">No scheduled messages queued.</p>
@@ -1304,7 +1304,7 @@ export default function WhatsAppToolsPanel({
                       <div key={s.id} className="flex items-center justify-between gap-2 py-2">
                         <div className="min-w-0">
                           <p className="truncate font-mono text-white">
-                            {s.remoteJid.replace(/@.+$/, '')} · <span className="text-[#00FF88]">{s.status}</span>
+                            {s.remoteJid.replace(/@.+$/, '')} · <span className="text-[#34D399]">{s.status}</span>
                           </p>
                           <p className="truncate text-zinc-400">{s.content}</p>
                           <p className="font-mono text-[10px] tabular-nums text-zinc-500">
@@ -1328,7 +1328,7 @@ export default function WhatsAppToolsPanel({
                 )}
               </div>
 
-              <div className="space-y-2 rounded-xl border border-white/10 bg-black/45 p-3.5 text-xs">
+              <div className="space-y-2 rounded-xl border border-white/10 bg-[#0D121A]/85 p-3.5 text-xs">
                 <p className="font-semibold text-white">Failed Delivery Retries ({retries.length})</p>
                 {retries.length === 0 ? (
                   <p className="py-4 text-zinc-500">All outbound deliveries clean.</p>
@@ -1347,7 +1347,7 @@ export default function WhatsAppToolsPanel({
                             type="button"
                             disabled={busyQueueId === r.id}
                             onClick={() => void handleRetryAction(r.id, 'retry')}
-                            className="inline-flex items-center gap-1 rounded border border-[#00FF88]/40 px-2 py-1 text-[11px] text-[#00FF88]"
+                            className="inline-flex items-center gap-1 rounded border border-[#10B981]/40 px-2 py-1 text-[11px] text-[#34D399]"
                           >
                             <RotateCcw className="h-3 w-3" /> Retry
                           </button>
@@ -1494,7 +1494,7 @@ export default function WhatsAppToolsPanel({
                 ).map(([key, label]) => (
                   <label
                     key={key}
-                    className="flex cursor-pointer items-center justify-between rounded-lg border border-white/10 bg-black/45 px-3 py-2 text-zinc-200 hover:border-[#00FF88]/40"
+                    className="flex cursor-pointer items-center justify-between rounded-lg border border-white/10 bg-[#0D121A]/85 px-3 py-2 text-zinc-200 hover:border-[#10B981]/40"
                   >
                     <span>{label}</span>
                     <input
@@ -1510,7 +1510,7 @@ export default function WhatsAppToolsPanel({
                 <button
                   type="submit"
                   disabled={savingSettings}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#00FF88] px-4 py-2 text-xs font-semibold text-black disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#10B981] px-4 py-2 text-xs font-semibold text-[#04120B] disabled:opacity-50"
                 >
                   {savingSettings ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
                   {savingSettings ? 'Saving Settings...' : 'Save Bot Modules'}
@@ -1527,7 +1527,7 @@ export default function WhatsAppToolsPanel({
                   WhatsApp Command Directory (10 Categories)
                 </h4>
                 <p className="text-zinc-400">
-                  Tap any command below to copy with your active prefix (<span className="font-mono text-[#00FF88]">{activePrefix}</span>).
+                  Tap any command below to copy with your active prefix (<span className="font-mono text-[#34D399]">{activePrefix}</span>).
                 </p>
               </div>
               <div className="relative">
@@ -1547,7 +1547,7 @@ export default function WhatsAppToolsPanel({
                 onClick={() => setCmdCategory('ALL')}
                 className={`rounded-lg px-2.5 py-1 text-[11px] font-medium ${
                   cmdCategory === 'ALL'
-                    ? 'bg-[#00FF88] font-semibold text-black'
+                    ? 'bg-[#10B981] font-semibold text-[#04120B]'
                     : 'border border-white/10 text-zinc-400 hover:text-white'
                 }`}
               >
@@ -1560,7 +1560,7 @@ export default function WhatsAppToolsPanel({
                   onClick={() => setCmdCategory(cat.id)}
                   className={`rounded-lg px-2.5 py-1 text-[11px] font-medium ${
                     cmdCategory === cat.id
-                      ? 'bg-[#00FF88] font-semibold text-black'
+                      ? 'bg-[#10B981] font-semibold text-[#04120B]'
                       : 'border border-white/10 text-zinc-400 hover:text-white'
                   }`}
                 >
@@ -1571,8 +1571,8 @@ export default function WhatsAppToolsPanel({
 
             <div className="grid gap-3 md:grid-cols-2">
               {filteredCommandGroups.map((cat) => (
-                <div key={cat.id} className="space-y-2 rounded-xl border border-white/10 bg-black/45 p-3.5">
-                  <p className="font-mono text-[11px] font-semibold text-[#00FF88]">
+                <div key={cat.id} className="space-y-2 rounded-xl border border-white/10 bg-[#0D121A]/85 p-3.5">
+                  <p className="font-mono text-[11px] font-semibold text-[#34D399]">
                     {cat.id} · {cat.title}
                   </p>
                   <div className="divide-y divide-white/[0.06]">
@@ -1588,9 +1588,9 @@ export default function WhatsAppToolsPanel({
                           <button
                             type="button"
                             onClick={() => copyCommand(item.cmd)}
-                            className="inline-flex shrink-0 items-center gap-1 rounded border border-white/10 px-2 py-1 text-[10px] text-zinc-300 hover:border-[#00FF88] hover:text-[#00FF88]"
+                            className="inline-flex shrink-0 items-center gap-1 rounded border border-white/10 px-2 py-1 text-[10px] text-zinc-300 hover:border-[#10B981] hover:text-[#34D399]"
                           >
-                            {isCopied ? <Check className="h-3 w-3 text-[#00FF88]" /> : <Copy className="h-3 w-3" />}
+                            {isCopied ? <Check className="h-3 w-3 text-[#34D399]" /> : <Copy className="h-3 w-3" />}
                             {isCopied ? 'Copied' : 'Copy'}
                           </button>
                         </div>

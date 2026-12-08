@@ -5,7 +5,10 @@ let cachedAppPromise: ReturnType<typeof createApp> | null = null;
 
 export default async function handler(req: Request, res: Response) {
   if (!cachedAppPromise) {
-    cachedAppPromise = createApp();
+    cachedAppPromise = createApp().catch((err) => {
+      cachedAppPromise = null;
+      throw err;
+    });
   }
   const app = await cachedAppPromise;
   return app(req, res);

@@ -83,6 +83,28 @@ export async function revokeSession(req: Request, res: Response): Promise<void> 
   res.setHeader('Set-Cookie', `${COOKIE_NAME}=; Path=/; HttpOnly; Max-Age=0; ${sameSiteDirective}`);
 }
 
+export async function refreshSessionIfPresent(req: Request, res: Response): Promise<void> {
+  const token = extractToken(req);
+  if (!token) return;
+  const expiresAt = new Date(Date.now() + SESSION_DAYS * 86400 * 1000);
+  await store.extendSessionExpiry(sha256Hex(token), expiresAt).catch(() => {});
+  const { isHttps, isCrossSite } = getCookieSecurityContext(req);
+  const sameSiteDirective =
+    isHttps && isCrossSite
+      ? 'SameSite=None; Secure; Partitioned'
+      : isHttps
+        ? 'SameSite=Lax; Secure'
+        : 'SameSite=Lax';
+  const cookieFlags = [
+    `${COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    `Max-Age=${SESSION_DAYS * 86400}`,
+    sameSiteDirective,
+  ].join('; ');
+  res.setHeader('Set-Cookie', cookieFlags);
+}
+
 export async function getSessionUser(req: Request): Promise<UserRecord | null> {
   const token = extractToken(req);
   if (!token) return null;

@@ -394,7 +394,7 @@ export default function KnowledgeBaseManager({
       <section className="neon-glow-card rounded-2xl p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3.5">
           <div>
-            <p className="font-mono text-xs font-semibold text-[#00FF88]">KNOWLEDGE VERIFICATION</p>
+            <p className="font-mono text-xs font-semibold text-[#34D399]">KNOWLEDGE VERIFICATION</p>
             <h2 className="font-display text-lg font-semibold text-white">Test Knowledge Base</h2>
             <p className="mt-0.5 text-sm text-zinc-400">
               Ask a question your customers would ask and verify exact document + page citations before going live.
@@ -403,7 +403,7 @@ export default function KnowledgeBaseManager({
           <button
             type="button"
             onClick={onGoToPlayground}
-            className="min-h-[38px] rounded-xl border border-[#00FF88]/40 px-3.5 py-1.5 text-xs font-semibold text-[#00FF88] hover:bg-[#00FF88] hover:text-black"
+            className="min-h-[38px] rounded-xl border border-[#10B981]/40 px-3.5 py-1.5 text-xs font-semibold text-[#34D399] hover:bg-[#10B981] hover:text-[#04120B]"
           >
             Full Bot Playground →
           </button>
@@ -422,7 +422,7 @@ export default function KnowledgeBaseManager({
           <button
             type="submit"
             disabled={testingKb || testQuery.trim().length < 2}
-            className="neon-glow-btn inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[#00FF88] px-5 py-2.5 text-sm font-semibold text-black disabled:opacity-45"
+            className="neon-glow-btn inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[#10B981] px-5 py-2.5 text-sm font-semibold text-[#04120B] disabled:opacity-45"
           >
             {testingKb ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
             <span>{testingKb ? 'Searching...' : 'Test Knowledge'}</span>
@@ -430,8 +430,8 @@ export default function KnowledgeBaseManager({
         </form>
 
         {testResponse && (
-          <div className="mt-4 space-y-3 rounded-xl border border-white/10 bg-black/60 p-4 text-xs">
-            <p className={`font-semibold ${testResponse.found ? 'text-[#00FF88]' : 'text-amber-300'}`}>
+          <div className="mt-4 space-y-3 rounded-xl border border-white/10 bg-[#0D121A]/85 p-4 text-xs">
+            <p className={`font-semibold ${testResponse.found ? 'text-[#34D399]' : 'text-amber-300'}`}>
               {testResponse.found
                 ? `Answer grounded in ${testResponse.citations.length} indexed source chunk(s):`
                 : 'No matching source found'}
@@ -450,7 +450,7 @@ export default function KnowledgeBaseManager({
                         {cit.docTitle}
                         {cit.pageNumber ? ` · Page ${cit.pageNumber}` : ''}
                       </p>
-                      <p className="mt-0.5 font-mono text-[10px] tabular-nums text-[#00A3FF]">
+                      <p className="mt-0.5 font-mono text-[10px] tabular-nums text-[#38BDF8]">
                         {cit.collection} · Chunk #{cit.chunkIndex + 1} · Score {cit.score}
                       </p>
                       <p className="mt-1 line-clamp-2 text-zinc-400">{cit.excerpt}</p>
@@ -472,7 +472,7 @@ export default function KnowledgeBaseManager({
               Supports multi-file upload (.pdf, .md, .txt, .js, .ts, .py, .json, .sql), pasted notes, FAQs, and code snippets.
             </p>
           </div>
-          <div className="flex flex-wrap rounded-xl border border-white/10 bg-black/50 p-1 text-xs">
+          <div className="flex flex-wrap rounded-xl border border-white/10 bg-[#0D121A]/85 p-1 text-xs">
             {(
               [
                 { id: 'files', label: 'Upload Files' },
@@ -486,7 +486,7 @@ export default function KnowledgeBaseManager({
                 type="button"
                 onClick={() => setAddMode(m.id)}
                 className={`min-h-[36px] rounded-lg px-3 py-1 font-semibold transition-colors ${
-                  addMode === m.id ? 'bg-[#00FF88] text-black' : 'text-zinc-400 hover:text-white'
+                  addMode === m.id ? 'bg-[#10B981] text-[#04120B]' : 'text-zinc-400 hover:text-white'
                 }`}
               >
                 {m.label}
@@ -557,11 +557,11 @@ export default function KnowledgeBaseManager({
               onClick={() => fileInputRef.current?.click()}
               className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-dashed px-4 py-8 text-center transition-colors ${
                 dragging
-                  ? 'border-[#00FF88] bg-[#00FF88]/15'
-                  : 'border-[#00FF88]/45 bg-[#00FF88]/[0.05] hover:bg-[#00FF88]/10'
+                  ? 'border-[#10B981] bg-[#10B981]/15'
+                  : 'border-[#10B981]/45 bg-[#10B981]/[0.05] hover:bg-[#10B981]/10'
               }`}
             >
-              <Upload className="h-7 w-7 text-[#00FF88]" />
+              <Upload className="h-7 w-7 text-[#34D399]" />
               <p className="text-sm font-semibold text-white">
                 Drag &amp; Drop Files Here or Tap to Browse (Multi-File Supported)
               </p>
@@ -571,7 +571,7 @@ export default function KnowledgeBaseManager({
             </div>
 
             {uploadQueue.length > 0 && (
-              <div className="space-y-2 rounded-xl border border-white/10 bg-black/50 p-3.5 text-xs">
+              <div className="space-y-2 rounded-xl border border-white/10 bg-[#0D121A]/85 p-3.5 text-xs">
                 <p className="font-semibold text-zinc-300">Processing Status</p>
                 {uploadQueue.map((item) => (
                   <div
@@ -582,10 +582,10 @@ export default function KnowledgeBaseManager({
                     <span
                       className={`font-mono font-semibold ${
                         item.stage === 'ready'
-                          ? 'text-[#00FF88]'
+                          ? 'text-[#34D399]'
                           : item.stage === 'failed'
                             ? 'text-red-400'
-                            : 'text-[#00A3FF]'
+                            : 'text-[#38BDF8]'
                       }`}
                     >
                       {item.stage.toUpperCase()}
@@ -630,7 +630,7 @@ export default function KnowledgeBaseManager({
             <button
               type="submit"
               disabled={submittingEntry || rawTextInput.trim().length < 10}
-              className="neon-glow-btn inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#00FF88] px-5 py-2 text-xs font-semibold text-black disabled:opacity-45"
+              className="neon-glow-btn inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#10B981] px-5 py-2 text-xs font-semibold text-[#04120B] disabled:opacity-45"
             >
               {submittingEntry ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
               <span>{submittingEntry ? 'Processing & Indexing...' : 'Index Into Knowledge Base'}</span>
@@ -641,7 +641,7 @@ export default function KnowledgeBaseManager({
         {addMode === 'faq' && (
           <form onSubmit={handleFaqSubmit} className="mt-4 space-y-3">
             {faqItems.map((pair, idx) => (
-              <div key={idx} className="grid gap-2.5 rounded-xl border border-white/10 bg-black/45 p-3 sm:grid-cols-12">
+              <div key={idx} className="grid gap-2.5 rounded-xl border border-white/10 bg-[#0D121A]/85 p-3 sm:grid-cols-12">
                 <input
                   value={pair.q}
                   onChange={(e) =>
@@ -674,14 +674,14 @@ export default function KnowledgeBaseManager({
               <button
                 type="button"
                 onClick={() => setFaqItems((prev) => [...prev, { q: '', a: '' }])}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/15 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:border-[#00FF88]"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/15 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:border-[#10B981]"
               >
                 <Plus className="h-3.5 w-3.5" /> Add Another Q&amp;A
               </button>
               <button
                 type="submit"
                 disabled={submittingEntry}
-                className="neon-glow-btn inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#00FF88] px-5 py-2 text-xs font-semibold text-black disabled:opacity-45"
+                className="neon-glow-btn inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#10B981] px-5 py-2 text-xs font-semibold text-[#04120B] disabled:opacity-45"
               >
                 <HelpCircle className="h-3.5 w-3.5" />
                 {submittingEntry ? 'Saving FAQs...' : 'Save & Index FAQs'}
@@ -690,7 +690,7 @@ export default function KnowledgeBaseManager({
           </form>
         )}
 
-        {notice && <p className="mt-3 text-xs text-[#00FF88]">{notice}</p>}
+        {notice && <p className="mt-3 text-xs text-[#34D399]">{notice}</p>}
         {error && <p className="mt-3 text-xs text-red-400">{error}</p>}
       </section>
 
@@ -728,8 +728,8 @@ export default function KnowledgeBaseManager({
               onClick={() => setCollectionFilter(col)}
               className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-medium transition-colors ${
                 collectionFilter === col
-                  ? 'bg-[#00FF88] font-semibold text-black'
-                  : 'border border-white/10 bg-black/45 text-zinc-300 hover:border-white/30'
+                  ? 'bg-[#10B981] font-semibold text-[#04120B]'
+                  : 'border border-white/10 bg-[#0D121A]/85 text-zinc-300 hover:border-white/30'
               }`}
             >
               <FolderOpen className="h-3 w-3" />
@@ -753,7 +753,7 @@ export default function KnowledgeBaseManager({
                   className={`flex flex-col justify-between gap-3 rounded-xl border p-4 text-xs ${
                     isFailed
                       ? 'border-red-900/70 bg-red-950/20'
-                      : 'border-white/10 bg-black/50'
+                      : 'border-white/10 bg-[#0D121A]/85'
                   }`}
                 >
                   <div className="space-y-2">
@@ -761,9 +761,9 @@ export default function KnowledgeBaseManager({
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           {doc.docType === 'code' ? (
-                            <Code2 className="h-4 w-4 shrink-0 text-[#00A3FF]" />
+                            <Code2 className="h-4 w-4 shrink-0 text-[#38BDF8]" />
                           ) : (
-                            <FileText className="h-4 w-4 shrink-0 text-[#00FF88]" />
+                            <FileText className="h-4 w-4 shrink-0 text-[#34D399]" />
                           )}
                           <h4 className="truncate text-sm font-semibold text-white">{doc.title}</h4>
                         </div>
@@ -779,10 +779,10 @@ export default function KnowledgeBaseManager({
                       <span
                         className={`shrink-0 font-mono text-[11px] font-semibold uppercase ${
                           isReady
-                            ? 'text-[#00FF88]'
+                            ? 'text-[#34D399]'
                             : isFailed
                               ? 'text-red-400'
-                              : 'text-[#00A3FF]'
+                              : 'text-[#38BDF8]'
                         }`}
                       >
                         {doc.status}
@@ -790,7 +790,7 @@ export default function KnowledgeBaseManager({
                     </div>
 
                     {isFailed && doc.errorMessage ? (
-                      <div className="flex items-start gap-2 rounded-lg border border-red-900/60 bg-black/60 p-2.5 text-red-300">
+                      <div className="flex items-start gap-2 rounded-lg border border-red-900/60 bg-[#0D121A]/85 p-2.5 text-red-300">
                         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-400" />
                         <span>{doc.errorMessage}</span>
                       </div>
@@ -806,14 +806,14 @@ export default function KnowledgeBaseManager({
                       type="button"
                       disabled={loadingInspect}
                       onClick={() => void openInspect(doc.id)}
-                      className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1 text-zinc-200 hover:border-[#00FF88] hover:text-[#00FF88]"
+                      className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1 text-zinc-200 hover:border-[#10B981] hover:text-[#34D399]"
                     >
                       <Eye className="h-3.5 w-3.5" /> Preview
                     </button>
                     <button
                       type="button"
                       onClick={() => void openEdit(doc)}
-                      className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1 text-zinc-200 hover:border-[#00A3FF] hover:text-[#00A3FF]"
+                      className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1 text-zinc-200 hover:border-[#38BDF8] hover:text-[#38BDF8]"
                     >
                       <Edit3 className="h-3.5 w-3.5" /> Edit
                     </button>
@@ -821,7 +821,7 @@ export default function KnowledgeBaseManager({
                       type="button"
                       disabled={busyDocId === doc.id}
                       onClick={() => void reprocessDoc(doc.id)}
-                      className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1 text-zinc-200 hover:border-[#00FF88] disabled:opacity-50"
+                      className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1 text-zinc-200 hover:border-[#10B981] disabled:opacity-50"
                     >
                       <RefreshCw className={`h-3.5 w-3.5 ${busyDocId === doc.id ? 'animate-spin' : ''}`} />
                       Reprocess
@@ -845,7 +845,7 @@ export default function KnowledgeBaseManager({
       {/* Inspect / Chunks Preview Modal */}
       {inspectDoc && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#080B10]/90 p-4 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
         >
@@ -873,8 +873,8 @@ export default function KnowledgeBaseManager({
                 </p>
               ) : (
                 inspectDoc.chunks.map((c) => (
-                  <div key={c.id} className="rounded-xl border border-white/10 bg-black/60 p-3">
-                    <p className="font-mono text-[11px] text-[#00FF88]">
+                  <div key={c.id} className="rounded-xl border border-white/10 bg-[#0D121A]/85 p-3">
+                    <p className="font-mono text-[11px] text-[#34D399]">
                       Chunk #{c.chunkIndex + 1}
                       {c.pageNumber ? ` · Page ${c.pageNumber}` : ''} · ~{c.tokenEstimate} tokens
                     </p>
@@ -890,7 +890,7 @@ export default function KnowledgeBaseManager({
       {/* Edit Document Modal */}
       {editingDoc && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#080B10]/90 p-4 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
         >
@@ -949,7 +949,7 @@ export default function KnowledgeBaseManager({
               <button
                 type="submit"
                 disabled={savingEdit}
-                className="neon-glow-btn min-h-[40px] rounded-xl bg-[#00FF88] px-5 py-2 text-xs font-semibold text-black disabled:opacity-50"
+                className="neon-glow-btn min-h-[40px] rounded-xl bg-[#10B981] px-5 py-2 text-xs font-semibold text-[#04120B] disabled:opacity-50"
               >
                 {savingEdit ? 'Re-Indexing...' : 'Save & Re-Index'}
               </button>

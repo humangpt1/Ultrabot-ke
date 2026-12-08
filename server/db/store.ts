@@ -371,6 +371,36 @@ async function ensureNeonTablesAndSeed() {
   neonBootstrapPromise = (async () => {
     const sql = neon(getDatabaseUrl());
 
+    // Fast readiness probe for Vercel cold starts (~1 query vs ~40 sequential DDL statements)
+    try {
+      const readinessRows = await sql`
+        SELECT (
+          to_regclass('public.users') IS NOT NULL
+          AND to_regclass('public.sessions') IS NOT NULL
+          AND to_regclass('public.bot_connections') IS NOT NULL
+          AND to_regclass('public.whatsapp_auth_keys') IS NOT NULL
+          AND to_regclass('public.bot_knowledge_chunks') IS NOT NULL
+          AND to_regclass('public.bot_failed_messages') IS NOT NULL
+          AND to_regclass('public.system_settings') IS NOT NULL
+          AND EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'bot_personalities' AND column_name = 'personality_studio'
+          )
+          AND EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'bot_knowledge_docs' AND column_name = 'file_blob_base64'
+          )
+          AND EXISTS (SELECT 1 FROM subscription_plans WHERE slug = 'free-starter')
+        ) AS ready
+      `;
+      if (readinessRows[0]?.ready === true) {
+        neonBootstrapped = true;
+        return;
+      }
+    } catch {
+      // Fall through to full auto-migration if the database is fresh
+    }
+
   await sql`
     CREATE TABLE IF NOT EXISTS users (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -956,6 +986,22 @@ export const store = {
     );
   },
 
+  async findUserById(userId: string): Promise<UserRecord | null> {
+    if (!userId) return null;
+    if (hasNeonUrl()) {
+      await ensureNeonTablesAndSeed();
+      const rows = await getNeon()
+        .select()
+        .from(schema.users)
+        .where(eq(schema.users.id, userId))
+        .limit(1);
+      const u = rows[0];
+      if (!u) return null;
+      return { ...u, createdAt: u.createdAt.toISOString(), updatedAt: u.updatedAt.toISOString() };
+    }
+    return readLocalDb().users.find((u) => u.id === userId) ?? null;
+  },
+
   async hasAdminUser(): Promise<boolean> {
     if (hasNeonUrl()) {
       await ensureNeonTablesAndSeed();
@@ -1171,6 +1217,83 @@ export const store = {
     const u = db.users.find((x) => x.id === sess.userId);
     if (!u || u.status !== 'active') return null;
     return u;
+  },
+
+  async extendSessionExpiry(tokenHash: string, expiresAt: Date): Promise<void> {
+    if (hasNeonUrl()) {
+      await ensureNeonTablesAndSeed();
+      await getNeon()
+        .update(schema.sessions)
+        .set({ expiresAt })
+        .where(eq(schema.sessions.tokenHash, tokenHash));
+      return;
+    }
+    const db = readLocalDb();
+    const sess = db.sessions.find((s) => s.tokenHash === tokenHash);
+    if (sess) {
+      sess.expiresAt = expiresAt.toISOString();
+      writeLocalDb(db);
+    }
+  },
+
+  async updateUserPassword(userId: string, passwordHash: string): Promise<void> {
+    if (hasNeonUrl()) {
+      await ensureNeonTablesAndSeed();
+      await getNeon()
+        .update(schema.users)
+        .set({ passwordHash, updatedAt: new Date() })
+        .where(eq(schema.users.id, userId));
+      return;
+    }
+    const db = readLocalDb();
+    const u = db.users.find((x) => x.id === userId);
+    if (u) {
+      u.passwordHash = passwordHash;
+      u.updatedAt = new Date().toISOString();
+      writeLocalDb(db);
+    }
+  },
+
+  async getSystemSetting<T = Record<string, unknown>>(key: string): Promise<T | null> {
+    if (hasNeonUrl()) {
+      await ensureNeonTablesAndSeed();
+      const [row] = await getNeon()
+        .select()
+        .from(schema.systemSettings)
+        .where(eq(schema.systemSettings.key, key))
+        .limit(1);
+      return (row?.value as T) ?? null;
+    }
+    const db = readLocalDb();
+    return ((db.systemSettings[key] as T) ?? null);
+  },
+
+  async setSystemSetting(key: string, value: Record<string, unknown>): Promise<void> {
+    if (hasNeonUrl()) {
+      await ensureNeonTablesAndSeed();
+      await getNeon()
+        .insert(schema.systemSettings)
+        .values({ key, value, updatedAt: new Date() })
+        .onConflictDoUpdate({
+          target: schema.systemSettings.key,
+          set: { value, updatedAt: new Date() },
+        });
+      return;
+    }
+    const db = readLocalDb();
+    db.systemSettings[key] = value;
+    writeLocalDb(db);
+  },
+
+  async deleteSystemSetting(key: string): Promise<void> {
+    if (hasNeonUrl()) {
+      await ensureNeonTablesAndSeed();
+      await getNeon().delete(schema.systemSettings).where(eq(schema.systemSettings.key, key));
+      return;
+    }
+    const db = readLocalDb();
+    delete db.systemSettings[key];
+    writeLocalDb(db);
   },
 
   async getOrCreateBotConnection(userId: string): Promise<BotConnectionRecord> {
