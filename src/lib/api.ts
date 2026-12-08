@@ -1,7 +1,28 @@
-let memoryToken: string | null = null;
+const TAB_TOKEN_KEY = 'ub_tab_token';
+
+function readInitialTabToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.sessionStorage.getItem(TAB_TOKEN_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+
+let memoryToken: string | null = readInitialTabToken();
 
 export function setAuthToken(token: string | null) {
   memoryToken = token;
+  if (typeof window === 'undefined') return;
+  try {
+    if (token) {
+      window.sessionStorage.setItem(TAB_TOKEN_KEY, token);
+    } else {
+      window.sessionStorage.removeItem(TAB_TOKEN_KEY);
+    }
+  } catch {
+    // ignore storage errors in restricted contexts
+  }
 }
 
 export function getAuthToken(): string | null {

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch, setAuthToken } from './lib/api';
 import { readLocalDraft, writeLocalDraft } from './lib/draftStorage';
 import type { SessionUser } from './components/AuthView';
@@ -35,6 +35,7 @@ export default function App() {
     () => readLocalDraft<SessionUser>(SESSION_HINT_KEY)?.data ?? null
   );
   const [checkingSession, setCheckingSession] = useState(true);
+  const authEpochRef = useRef(0);
 
   const navigate = useCallback((next: AppView) => {
     setView(next);
@@ -52,19 +53,29 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    apiFetch<{ user: SessionUser }>('/api/auth/me')
+    const epochAtStart = authEpochRef.current;
+    apiFetch<{ authenticated?: boolean; user: SessionUser | null }>('/api/auth/me')
       .then((res) => {
-        if (!active) return;
-        setUser(res.user);
-        writeLocalDraft(SESSION_HINT_KEY, res.user, false);
+        if (!active || authEpochRef.current !== epochAtStart) return;
+        if (res.user) {
+          setUser(res.user);
+          writeLocalDraft(SESSION_HINT_KEY, res.user, false);
+        } else {
+          setAuthToken(null);
+          setUser(null);
+          writeLocalDraft(SESSION_HINT_KEY, null, false);
+        }
       })
       .catch(() => {
-        if (!active) return;
+        if (!active || authEpochRef.current !== epochAtStart) return;
+        setAuthToken(null);
         setUser(null);
         writeLocalDraft(SESSION_HINT_KEY, null, false);
       })
       .finally(() => {
-        if (active) setCheckingSession(false);
+        if (active && authEpochRef.current === epochAtStart) {
+          setCheckingSession(false);
+        }
       });
     return () => {
       active = false;
@@ -73,6 +84,8 @@ export default function App() {
 
   const handleAuthSuccess = useCallback(
     (authed: SessionUser) => {
+      authEpochRef.current += 1;
+      setCheckingSession(false);
       setUser(authed);
       writeLocalDraft(SESSION_HINT_KEY, authed, false);
       navigate(authed.role === 'admin' ? 'admin' : 'dashboard');
@@ -81,6 +94,7 @@ export default function App() {
   );
 
   async function handleLogout() {
+    authEpochRef.current += 1;
     await apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
     setAuthToken(null);
     setUser(null);
@@ -109,15 +123,6 @@ export default function App() {
         ) : (
           <CustomerDashboard user={user} onLogout={handleLogout} />
         );
-    } else if (checkingSession) {
-      suspenseFallback = <NeonBootLoader label="Checking session..." sublabel="Securing workspace" />;
-      content = (
-        <AuthView
-          mode={view}
-          onSwitchMode={(m) => navigate(m)}
-          onSuccess={handleAuthSuccess}
-        />
-      );
     } else {
       suspenseFallback = <NeonBootLoader label="Opening Sign In..." sublabel="Almost ready" />;
       content = (

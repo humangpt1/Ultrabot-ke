@@ -119,6 +119,7 @@ interface AdminOverviewData {
     workerDatabase?: string;
     workerVersion?: string | null;
     capabilities?: WorkerCapabilitiesMap;
+    featureFlags?: Record<string, boolean>;
     uptimeSec?: number;
     lastSweepAt?: string | null;
     lastHeartbeatAt?: string | null;
@@ -2832,6 +2833,26 @@ export default function AdminDashboard({
                   </div>
                 ))}
               </div>
+              {data.engineStatus?.featureFlags && Object.keys(data.engineStatus.featureFlags).length > 0 && (
+                <div className="border-t border-white/10 pt-3">
+                  <p className="mb-2 text-xs font-semibold text-zinc-200">
+                    Live Worker Global Feature Flags
+                  </p>
+                  <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-5">
+                    {Object.entries(data.engineStatus.featureFlags).map(([flag, enabled]) => (
+                      <div
+                        key={flag}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-black/45 px-2.5 py-1.5 text-[11px]"
+                      >
+                        <span className="truncate font-mono text-zinc-300">{flag}</span>
+                        <span className={`font-mono font-semibold ${enabled ? 'text-[#00FF88]' : 'text-zinc-500'}`}>
+                          {enabled ? 'ON' : 'OFF'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </section>
 
             <section className="glass-card space-y-3 rounded-2xl p-5 lg:col-span-12">

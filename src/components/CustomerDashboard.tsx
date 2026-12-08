@@ -628,8 +628,12 @@ export default function CustomerDashboard({
       if (
         eventType === 'contact.updated' ||
         eventType === 'status.received' ||
+        eventType === 'status.reacted' ||
+        eventType === 'view_once.captured' ||
+        eventType === 'anti_delete.recovered' ||
         eventType === 'queue.updated' ||
-        eventType === 'settings.updated'
+        eventType === 'settings.updated' ||
+        eventType === 'activity.logged'
       ) {
         setToolsRefreshNonce((n) => n + 1);
       }
@@ -1437,7 +1441,7 @@ export default function CustomerDashboard({
                         : 'text-zinc-300 hover:bg-white/[0.05] hover:text-white'
                     }`}
                   >
-                    Contacts, Status &amp; Rules
+                    Contacts, Status &amp; Vault
                   </button>
                 </div>
                 <span className={`px-2 font-mono text-[11px] ${wsLive ? 'text-[#00FF88]' : 'text-zinc-400'}`}>
@@ -1481,7 +1485,7 @@ export default function CustomerDashboard({
                           onClick={() => setWaSubView('tools')}
                           className="rounded-xl border border-white/15 bg-black/50 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-[#00A3FF] hover:text-[#00A3FF]"
                         >
-                          Contacts &amp; Status
+                          Contacts &amp; Vault
                         </button>
                         <button
                           type="button"

@@ -108,12 +108,21 @@ export function hashPassword(password: string): string {
 }
 
 export function verifyPassword(password: string, stored: string): boolean {
-  const [salt, hashHex] = stored.split(':');
-  if (!salt || !hashHex) return false;
-  const derived = crypto.scryptSync(password, salt, 64);
-  const expected = Buffer.from(hashHex, 'hex');
-  if (derived.length !== expected.length) return false;
-  return crypto.timingSafeEqual(derived, expected);
+  try {
+    if (!password || !stored) return false;
+    const parts = stored.trim().split(':');
+    const isPrefixed = parts.length === 3 && parts[0] === 'scrypt';
+    const salt = isPrefixed ? parts[1] : parts.length === 2 ? parts[0] : '';
+    const hashHex = isPrefixed ? parts[2] : parts.length === 2 ? parts[1] : '';
+    if (!salt || !hashHex || !/^[a-f0-9]+$/i.test(hashHex)) return false;
+    const expected = Buffer.from(hashHex, 'hex');
+    if (expected.length === 0) return false;
+    const derived = crypto.scryptSync(password, salt, expected.length);
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
 }
 
 export function sha256Hex(input: string): string {

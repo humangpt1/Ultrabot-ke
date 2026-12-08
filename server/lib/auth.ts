@@ -4,7 +4,7 @@ import { store, UserRecord } from '../db/store.js';
 import { sha256Hex } from './crypto.js';
 
 const COOKIE_NAME = 'ub_session';
-const SESSION_DAYS = 14;
+const SESSION_DAYS = 25;
 
 function parseCookieHeader(header: string | undefined): Record<string, string> {
   if (!header) return {};
@@ -29,25 +29,40 @@ export function extractToken(req: Request): string | null {
   return cookies[COOKIE_NAME] || null;
 }
 
+function getCookieSecurityContext(req: Request | undefined): { isHttps: boolean; isCrossSite: boolean } {
+  const forwardedProto = String(req?.headers['x-forwarded-proto'] || '').toLowerCase();
+  const isHttps = Boolean(
+    req?.secure ||
+      forwardedProto.includes('https') ||
+      process.env.VERCEL === '1' ||
+      process.env.VERCEL === 'true'
+  );
+  const fetchSite = String(req?.headers['sec-fetch-site'] || '').toLowerCase();
+  const fetchDest = String(req?.headers['sec-fetch-dest'] || '').toLowerCase();
+  const isCrossSite = fetchSite === 'cross-site' || fetchDest === 'iframe';
+  return { isHttps, isCrossSite };
+}
+
 export async function issueSession(res: Response, userId: string): Promise<string> {
   const rawToken = crypto.randomBytes(32).toString('hex');
   const tokenHash = sha256Hex(rawToken);
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 86400 * 1000);
   await store.createSession(userId, tokenHash, expiresAt);
 
-  const forwardedProto = String(res.req?.headers['x-forwarded-proto'] || '').toLowerCase();
-  const isHttps = Boolean(
-    res.req?.secure ||
-      forwardedProto.includes('https') ||
-      process.env.VERCEL ||
-      process.env.NODE_ENV === 'production'
-  );
+  const { isHttps, isCrossSite } = getCookieSecurityContext(res.req);
+  const sameSiteDirective =
+    isHttps && isCrossSite
+      ? 'SameSite=None; Secure; Partitioned'
+      : isHttps
+        ? 'SameSite=Lax; Secure'
+        : 'SameSite=Lax';
+
   const cookieFlags = [
     `${COOKIE_NAME}=${encodeURIComponent(rawToken)}`,
     'Path=/',
     'HttpOnly',
     `Max-Age=${SESSION_DAYS * 86400}`,
-    isHttps ? 'SameSite=None; Secure; Partitioned' : 'SameSite=Lax',
+    sameSiteDirective,
   ].join('; ');
   res.setHeader('Set-Cookie', cookieFlags);
   return rawToken;
@@ -58,7 +73,14 @@ export async function revokeSession(req: Request, res: Response): Promise<void> 
   if (token) {
     await store.deleteSessionByHash(sha256Hex(token));
   }
-  res.setHeader('Set-Cookie', `${COOKIE_NAME}=; Path=/; HttpOnly; Max-Age=0`);
+  const { isHttps, isCrossSite } = getCookieSecurityContext(req);
+  const sameSiteDirective =
+    isHttps && isCrossSite
+      ? 'SameSite=None; Secure; Partitioned'
+      : isHttps
+        ? 'SameSite=Lax; Secure'
+        : 'SameSite=Lax';
+  res.setHeader('Set-Cookie', `${COOKIE_NAME}=; Path=/; HttpOnly; Max-Age=0; ${sameSiteDirective}`);
 }
 
 export async function getSessionUser(req: Request): Promise<UserRecord | null> {

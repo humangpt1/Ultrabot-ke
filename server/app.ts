@@ -97,23 +97,30 @@ function verifyMutationHeader(req: Request, res: Response, next: NextFunction) {
     return;
   }
   const hasBearer = Boolean(req.headers.authorization?.startsWith('Bearer '));
-  const hasCustomHeader = req.headers['x-requested-with'] === 'UltimateBot';
+  const reqWith = String(req.headers['x-requested-with'] || '').trim().toLowerCase();
+  const hasCustomHeader = reqWith === 'ultimatebot';
   const origin = req.headers.origin;
-  const host = req.headers['x-forwarded-host'] || req.headers.host;
+  const referer = req.headers.referer;
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
 
   if (hasBearer || hasCustomHeader) {
     next();
     return;
   }
-  if (origin && host) {
-    try {
-      const originHost = new URL(origin).host;
-      if (originHost === String(host).split(',')[0].trim()) {
-        next();
-        return;
+  for (const candidate of [origin, referer]) {
+    if (candidate && host) {
+      try {
+        const candidateHost = new URL(candidate).host.toLowerCase();
+        if (candidateHost === host) {
+          next();
+          return;
+        }
+      } catch {
+        // ignore invalid URL
       }
-    } catch {
-      // fall through
     }
   }
   res.status(403).json({ error: 'Invalid request origin' });
@@ -314,23 +321,28 @@ export async function createApp() {
   });
 
   const loginSchema = z.object({
-    phone: z.string().trim().min(4).max(100),
-    password: z.string().min(1),
+    phone: z.string().trim().min(3).max(120).optional(),
+    email: z.string().trim().min(3).max(120).optional(),
+    identifier: z.string().trim().min(3).max(120).optional(),
+    password: z.string().min(1).max(256),
   });
 
   app.post('/api/auth/login', rateLimit('login', 30, 60_000), async (req, res) => {
     try {
       const parsed = loginSchema.safeParse(req.body);
-      if (!parsed.success) {
-        res.status(400).json({ error: 'Enter your phone number and password' });
+      const rawIdentifier = parsed.success
+        ? (parsed.data.identifier || parsed.data.email || parsed.data.phone || '').trim()
+        : '';
+      if (!parsed.success || !rawIdentifier) {
+        res.status(400).json({ error: 'Enter your phone number (or email) and password' });
         return;
       }
 
-      const normPhone = normalizeLoginPhone(parsed.data.phone);
-      let user = await store.findUserByIdentifier(parsed.data.phone);
+      const normPhone = rawIdentifier.includes('@') ? '' : normalizeLoginPhone(rawIdentifier);
+      let user = await store.findUserByIdentifier(rawIdentifier);
 
       // Seamless first-run setup when the designated admin phone (0746100508) signs in for the first time
-      if (!user && normPhone === ADMIN_PHONE) {
+      if (!user && normPhone && normPhone === ADMIN_PHONE) {
         if (parsed.data.password.length < 6) {
           res.status(400).json({ error: 'Choose a password with at least 6 characters' });
           return;
@@ -348,12 +360,12 @@ export async function createApp() {
           targetType: 'user',
           targetId: user.id,
         });
-        res.json({ ok: true, token, user: sanitizeUser(user) });
+        res.json({ ok: true, authenticated: true, token, user: sanitizeUser(user) });
         return;
       }
 
       if (!user || !verifyPassword(parsed.data.password, user.passwordHash)) {
-        res.status(401).json({ error: 'Invalid phone number or password' });
+        res.status(401).json({ error: 'Invalid phone number/email or password' });
         return;
       }
       if (user.status !== 'active') {
@@ -367,7 +379,7 @@ export async function createApp() {
       }
 
       const token = await issueSession(res, user.id);
-      res.json({ ok: true, token, user: sanitizeUser(user) });
+      res.json({ ok: true, authenticated: true, token, user: sanitizeUser(user) });
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'Login failed' });
     }
@@ -381,10 +393,19 @@ export async function createApp() {
   app.get('/api/auth/me', async (req, res) => {
     const user = await getSessionUser(req);
     if (!user) {
-      res.status(401).json({ user: null });
+      res.status(401).json({ authenticated: false, user: null });
       return;
     }
-    res.json({ user: sanitizeUser(user) });
+    res.json({ authenticated: true, user: sanitizeUser(user) });
+  });
+
+  app.get('/api/auth/session', async (req, res) => {
+    const user = await getSessionUser(req);
+    if (!user) {
+      res.json({ authenticated: false, user: null });
+      return;
+    }
+    res.json({ authenticated: true, user: sanitizeUser(user) });
   });
 
   // === WhatsApp Device Linking ===
@@ -425,6 +446,7 @@ export async function createApp() {
           workerDatabase: engine.workerDatabase ?? null,
           workerVersion: engine.workerVersion ?? null,
           capabilities: engine.capabilities ?? {},
+          featureFlags: engine.featureFlags ?? {},
           uptimeSec: engine.uptimeSec ?? null,
           lastSweepAt: engine.lastSweepAt ?? null,
         },
@@ -718,7 +740,7 @@ export async function createApp() {
     }
   });
 
-  // === v3.0.0 Priority Status Viewer ===
+  // === v3.0.0 Priority Status Viewer, Emoji Reactions & History ===
   app.get('/api/whatsapp/statuses', async (req, res) => {
     try {
       const user = await requireAuthUser(req, res);
@@ -726,7 +748,8 @@ export async function createApp() {
       const mediaType = typeof req.query.mediaType === 'string' ? req.query.mediaType : undefined;
       const contactQuery = typeof req.query.contactQuery === 'string' ? req.query.contactQuery.slice(0, 120) : undefined;
       const includeExpired = req.query.includeExpired === 'true';
-      const [list, prefs] = await Promise.all([
+      const includeReactions = req.query.includeReactions !== 'false';
+      const [list, prefs, reactionsRes] = await Promise.all([
         callWorkerFeature<Record<string, unknown>>('/internal/whatsapp/statuses/list', {
           userId: user.id,
           mediaType,
@@ -738,23 +761,49 @@ export async function createApp() {
           userId: user.id,
           action: 'get',
         }),
+        includeReactions
+          ? callWorkerFeature<{ reactions?: unknown[] }>('/internal/whatsapp/statuses/reactions', {
+              userId: user.id,
+              limit: 40,
+            }).catch(() => ({ reactions: [] }))
+          : Promise.resolve({ reactions: [] }),
       ]);
-      res.json({ ...list, preferences: prefs.preferences ?? null });
+      res.json({
+        ...list,
+        preferences: prefs.preferences ?? null,
+        reactions: reactionsRes.reactions ?? [],
+      });
     } catch (err) {
       handleWorkerFeatureError(res, err, 'Unable to load status viewer');
     }
   });
 
-  app.post('/api/whatsapp/statuses', rateLimit('wa-status-dl', 25, 60_000), async (req, res) => {
+  app.post('/api/whatsapp/statuses', rateLimit('wa-status-dl', 30, 60_000), async (req, res) => {
     try {
       const user = await requireAuthUser(req, res);
       if (!user) return;
-      const parsed = z.object({ statusId: z.string().trim().min(1).max(160) }).safeParse(req.body);
+      const parsed = z
+        .object({
+          action: z.enum(['download', 'react']).default('download'),
+          statusId: z.string().trim().min(1).max(160),
+          emoji: z.string().trim().min(1).max(16).optional(),
+        })
+        .safeParse(req.body);
       if (!parsed.success) {
-        res.status(400).json({ error: 'Select a valid status item to download' });
+        res.status(400).json({ error: 'Select a valid status item' });
         return;
       }
       const conn = await store.getOrCreateBotConnection(user.id);
+      if (parsed.data.action === 'react') {
+        const data = await callWorkerFeature('/internal/whatsapp/statuses/react', {
+          userId: user.id,
+          sessionId: conn.sessionId,
+          statusId: parsed.data.statusId,
+          emoji: parsed.data.emoji || '❤️',
+        });
+        res.json(data);
+        return;
+      }
       const data = await callWorkerFeature('/internal/whatsapp/statuses/download', {
         userId: user.id,
         sessionId: conn.sessionId,
@@ -762,7 +811,7 @@ export async function createApp() {
       });
       res.json(data);
     } catch (err) {
-      handleWorkerFeatureError(res, err, 'Status download failed');
+      handleWorkerFeatureError(res, err, 'Status action failed');
     }
   });
 
@@ -773,6 +822,10 @@ export async function createApp() {
       const parsed = z
         .object({
           enabled: z.boolean().optional(),
+          autoViewStatus: z.boolean().optional(),
+          autoReactStatus: z.boolean().optional(),
+          statusReactionEmojis: z.array(z.string().trim().min(1).max(16)).max(24).optional(),
+          statusReactionMode: z.enum(['single', 'rotate', 'random']).optional(),
           monitorMode: z.enum(['all', 'selected', 'exclude']).optional(),
           autoDownloadToOwner: z.boolean().optional(),
           notifyOnStatus: z.boolean().optional(),
@@ -798,7 +851,61 @@ export async function createApp() {
     }
   });
 
-  // === v3.0.0 Modular Bot Settings ===
+  // === v3.0.0 View-Once Vault & Anti-Delete Recovery ===
+  app.get('/api/whatsapp/view-once', async (req, res) => {
+    try {
+      const user = await requireAuthUser(req, res);
+      if (!user) return;
+      const limit = Math.min(Math.max(Number(req.query.limit) || 40, 1), 100);
+      const data = await callWorkerFeature('/internal/whatsapp/view-once/list', {
+        userId: user.id,
+        limit,
+        includeMedia: req.query.includeMedia !== 'false',
+      });
+      res.json(data);
+    } catch (err) {
+      handleWorkerFeatureError(res, err, 'Unable to load view-once vault');
+    }
+  });
+
+  app.post('/api/whatsapp/view-once', rateLimit('wa-view-once-save', 25, 60_000), async (req, res) => {
+    try {
+      const user = await requireAuthUser(req, res);
+      if (!user) return;
+      const parsed = z.object({ itemId: z.string().trim().min(1).max(160) }).safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Select a valid view-once item' });
+        return;
+      }
+      const conn = await store.getOrCreateBotConnection(user.id);
+      const data = await callWorkerFeature('/internal/whatsapp/view-once/save', {
+        userId: user.id,
+        sessionId: conn.sessionId,
+        itemId: parsed.data.itemId,
+      });
+      res.json(data);
+    } catch (err) {
+      handleWorkerFeatureError(res, err, 'Unable to forward view-once media');
+    }
+  });
+
+  app.get('/api/whatsapp/anti-delete', async (req, res) => {
+    try {
+      const user = await requireAuthUser(req, res);
+      if (!user) return;
+      const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 100);
+      const data = await callWorkerFeature('/internal/whatsapp/anti-delete/list', {
+        userId: user.id,
+        limit,
+        includeMedia: req.query.includeMedia !== 'false',
+      });
+      res.json(data);
+    } catch (err) {
+      handleWorkerFeatureError(res, err, 'Unable to load recovered deleted messages');
+    }
+  });
+
+  // === v3.0.0 Modular Bot Settings (Mode, Menu Style, Owner & Automation) ===
   app.get('/api/whatsapp/settings', async (req, res) => {
     try {
       const user = await requireAuthUser(req, res);
@@ -820,6 +927,9 @@ export async function createApp() {
       const parsed = z
         .object({
           commandPrefix: z.string().trim().min(1).max(3).optional(),
+          botMode: z.enum(['public', 'private']).optional(),
+          menuStyle: z.union([z.literal(1), z.literal(2)]).optional(),
+          ownerName: z.string().trim().min(1).max(60).optional(),
           aiEnabled: z.boolean().optional(),
           autoReplyEnabled: z.boolean().optional(),
           aiModel: z.string().max(140).nullable().optional(),
@@ -837,6 +947,9 @@ export async function createApp() {
           goodbyeMessage: z.string().max(600).nullable().optional(),
           antiLinkEnabled: z.boolean().optional(),
           antiSpamEnabled: z.boolean().optional(),
+          antiDeleteEnabled: z.boolean().optional(),
+          viewOnceEnabled: z.boolean().optional(),
+          viewOnceAutoSave: z.boolean().optional(),
           maxWarnings: z.number().int().min(1).max(10).optional(),
           statusViewerEnabled: z.boolean().optional(),
           mediaToolsEnabled: z.boolean().optional(),

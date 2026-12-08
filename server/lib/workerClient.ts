@@ -36,6 +36,7 @@ type EngineStatusResult = {
   workerDatabase?: string;
   workerVersion?: string | null;
   capabilities?: Record<string, boolean>;
+  featureFlags?: Record<string, boolean>;
   uptimeSec?: number;
   lastSweepAt?: string | null;
   lastHeartbeatAt: string | null;
@@ -65,6 +66,7 @@ export async function getWhatsAppEngineMode(options?: { bypassCache?: boolean })
         const json = (await health.json().catch(() => ({}))) as {
           version?: string;
           capabilities?: Record<string, unknown>;
+          featureFlags?: Record<string, unknown>;
           activeSessions?: number;
           connectedSessions?: number;
           database?: string;
@@ -75,6 +77,12 @@ export async function getWhatsAppEngineMode(options?: { bypassCache?: boolean })
         if (json.capabilities && typeof json.capabilities === 'object') {
           for (const [k, v] of Object.entries(json.capabilities)) {
             if (typeof v === 'boolean') normalizedCaps[k] = v;
+          }
+        }
+        const normalizedFlags: Record<string, boolean> = {};
+        if (json.featureFlags && typeof json.featureFlags === 'object') {
+          for (const [k, v] of Object.entries(json.featureFlags)) {
+            if (typeof v === 'boolean') normalizedFlags[k] = v;
           }
         }
         const activeSockets =
@@ -88,6 +96,7 @@ export async function getWhatsAppEngineMode(options?: { bypassCache?: boolean })
           workerDatabase: typeof json.database === 'string' ? json.database : undefined,
           workerVersion: typeof json.version === 'string' ? json.version : null,
           capabilities: normalizedCaps,
+          featureFlags: Object.keys(normalizedFlags).length > 0 ? normalizedFlags : undefined,
           uptimeSec: typeof json.uptimeSec === 'number' ? json.uptimeSec : undefined,
           lastSweepAt: json.keepAlive?.lastSweep?.checkedAt ?? null,
           lastHeartbeatAt: heartbeat.lastSeenAt,

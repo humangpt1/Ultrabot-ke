@@ -290,7 +290,25 @@ function iso(v: Date | string | null | undefined): string | null {
 export function normalizeLoginPhone(raw: string): string {
   const digits = String(raw).replace(/\D/g, '');
   if (digits.startsWith('0') && digits.length === 10) return `254${digits.slice(1)}`;
+  if ((digits.startsWith('7') || digits.startsWith('1')) && digits.length === 9) return `254${digits}`;
   return digits;
+}
+
+export function buildPhoneLookupCandidates(raw: string): string[] {
+  const trimmed = String(raw).trim();
+  const digits = trimmed.replace(/\D/g, '');
+  if (!digits) return trimmed ? [trimmed] : [];
+  const norm = normalizeLoginPhone(digits);
+  const candidates = new Set<string>([trimmed, digits, norm]);
+  if (norm.startsWith('254') && norm.length === 12) {
+    candidates.add(`0${norm.slice(3)}`);
+    candidates.add(`+${norm}`);
+    candidates.add(norm.slice(3));
+  } else if (digits.startsWith('0') && digits.length === 10) {
+    candidates.add(`254${digits.slice(1)}`);
+    candidates.add(`+254${digits.slice(1)}`);
+  }
+  return Array.from(candidates).filter(Boolean);
 }
 
 const DEFAULT_PLANS = [
@@ -889,9 +907,13 @@ export const store = {
 
   async findUserByIdentifier(identifier: string): Promise<UserRecord | null> {
     const trimmed = identifier.trim();
+    if (!trimmed) return null;
     const isEmail = trimmed.includes('@');
     const normEmail = trimmed.toLowerCase();
-    const normPhone = normalizeLoginPhone(trimmed);
+    const phoneCandidates = buildPhoneLookupCandidates(trimmed);
+    const digitsCandidates = Array.from(
+      new Set(phoneCandidates.map((p) => p.replace(/\D/g, '')).filter(Boolean))
+    );
 
     if (hasNeonUrl()) {
       await ensureNeonTablesAndSeed();
@@ -900,8 +922,17 @@ export const store = {
         .from(schema.users)
         .where(
           isEmail
-            ? eq(schema.users.email, normEmail)
-            : or(eq(schema.users.phone, normPhone), eq(schema.users.phone, trimmed))
+            ? dSql`LOWER(TRIM(${schema.users.email})) = ${normEmail}`
+            : phoneCandidates.length > 0
+              ? or(
+                  ...phoneCandidates.map((c) => eq(schema.users.phone, c)),
+                  ...(digitsCandidates.length > 0
+                    ? digitsCandidates.map(
+                        (d) => dSql`regexp_replace(COALESCE(${schema.users.phone}, ''), '[^0-9]', '', 'g') = ${d}`
+                      )
+                    : [])
+                )
+              : eq(schema.users.phone, trimmed)
         )
         .limit(1);
       const u = rows[0];
@@ -911,9 +942,17 @@ export const store = {
 
     const db = readLocalDb();
     return (
-      db.users.find((u) =>
-        isEmail ? u.email === normEmail : u.phone === normPhone || u.phone === trimmed
-      ) ?? null
+      db.users.find((u) => {
+        if (isEmail) {
+          return (u.email || '').trim().toLowerCase() === normEmail;
+        }
+        const storedPhone = (u.phone || '').trim();
+        const storedDigits = storedPhone.replace(/\D/g, '');
+        return (
+          phoneCandidates.includes(storedPhone) ||
+          (storedDigits.length > 0 && digitsCandidates.includes(storedDigits))
+        );
+      }) ?? null
     );
   },
 

@@ -180,7 +180,7 @@ export default function LandingView({ isAuthenticated, isAdmin, onNavigate }: La
 
       {/* Sticky Glass Three-Zone Top Bar */}
       <header className="glass-panel pt-safe sticky top-0 z-30 border-x-0 border-t-0">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2.5 px-4 py-3 sm:gap-4 sm:px-6 sm:py-4">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6 sm:py-3.5">
           <button
             type="button"
             onClick={() => onNavigate('landing')}
@@ -191,17 +191,12 @@ export default function LandingView({ isAuthenticated, isAdmin, onNavigate }: La
               alt="Ultimate Bot"
               className="h-9 w-9 rounded-xl shadow-[0_0_20px_rgba(0,255,136,0.28)]"
             />
-            <div>
-              <span className="block font-display text-base sm:text-lg font-semibold tracking-tight text-white">
-                Ultimate Bot
-              </span>
-              <span className="hidden text-xs text-[#00FF88] sm:block">
-                Always-Online WhatsApp Automation
-              </span>
-            </div>
+            <span className="font-display text-base font-semibold tracking-tight text-white sm:text-lg">
+              Ultimate Bot
+            </span>
           </button>
 
-          <nav className="hidden items-center gap-5 text-sm font-medium text-zinc-300 lg:flex">
+          <nav className="hidden items-center gap-6 text-sm font-medium text-zinc-300 lg:flex">
             <a href="#how-to-start" className="shrink-0 whitespace-nowrap transition-colors hover:text-[#00FF88]">
               How It Works
             </a>
@@ -228,21 +223,11 @@ export default function LandingView({ isAuthenticated, isAdmin, onNavigate }: La
             </div>
             <PWAInstallButton compact />
 
-            <a
-              href={WHATSAPP_SUPPORT_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hidden items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-medium text-zinc-200 transition-colors hover:border-[#00FF88]/50 hover:text-[#00FF88] md:inline-flex"
-            >
-              <MessageCircle className="h-3.5 w-3.5 text-[#00FF88]" />
-              <span>0746 100 508</span>
-            </a>
-
             {isAuthenticated ? (
               <button
                 type="button"
                 onClick={() => onNavigate(isAdmin ? 'admin' : 'dashboard')}
-                className="neon-glow-btn shrink-0 whitespace-nowrap rounded-lg bg-[#00FF88] px-3.5 py-2 text-xs sm:text-sm font-semibold text-black transition-opacity hover:opacity-90"
+                className="neon-glow-btn shrink-0 whitespace-nowrap rounded-lg bg-[#00FF88] px-4 py-2 text-xs font-semibold text-black transition-opacity hover:opacity-90 sm:text-sm"
               >
                 Open Studio
               </button>
@@ -258,7 +243,7 @@ export default function LandingView({ isAuthenticated, isAdmin, onNavigate }: La
                 <button
                   type="button"
                   onClick={() => onNavigate('register')}
-                  className="neon-glow-btn shrink-0 whitespace-nowrap rounded-lg bg-[#00FF88] px-3.5 py-2 text-xs sm:text-sm font-semibold text-black transition-opacity hover:opacity-90"
+                  className="neon-glow-btn shrink-0 whitespace-nowrap rounded-lg bg-[#00FF88] px-4 py-2 text-xs font-semibold text-black transition-opacity hover:opacity-90 sm:text-sm"
                 >
                   Get Started
                 </button>
@@ -278,8 +263,8 @@ export default function LandingView({ isAuthenticated, isAdmin, onNavigate }: La
             className="flex flex-col justify-between space-y-6 lg:col-span-7"
           >
             <div className="space-y-5">
-              <p className="text-sm font-semibold tracking-wide text-[#00FF88]">
-                Free Plan on Signup · Always Online 24/7 · Built-In WhatsApp Pairing
+              <p className="font-mono text-xs font-semibold tracking-wider uppercase text-[#00FF88]">
+                Free Plan on Signup · 24/7 Cloud Bot · Phone &amp; QR Pairing
               </p>
               <h1 className="max-w-2xl text-balance font-display text-4xl font-semibold tracking-tight text-white sm:text-5xl">
                 WhatsApp Replies That Sound Like You
