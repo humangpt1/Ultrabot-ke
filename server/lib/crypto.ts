@@ -15,18 +15,20 @@ export function cleanEnv(name: string): string {
   const raw = process.env[name];
   if (!raw) return '';
   return raw
+    .replace(/\\r|\\n/g, '')
     .trim()
-    .replace(/^(['"])([\s\S]*)\1$/, '$2')
+    .replace(/^(['"`])([\s\S]*)\1$/, '$2')
     .trim();
 }
 
 export function getDatabaseUrl(): string {
-  return (
+  const raw =
+    cleanEnv('NEON_DATABASE_URL') ||
     cleanEnv('DATABASE_URL') ||
     cleanEnv('POSTGRES_URL') ||
-    cleanEnv('NEON_DATABASE_URL') ||
-    ''
-  );
+    '';
+  if (!raw) return '';
+  return raw.startsWith('postgres://') ? `postgresql://${raw.slice('postgres://'.length)}` : raw;
 }
 
 export function getMasterSecret(): string {

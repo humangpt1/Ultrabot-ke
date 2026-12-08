@@ -439,7 +439,7 @@ export default function AuthView({ mode, onSwitchMode, onSuccess }: AuthViewProp
               <div className="space-y-4">
                 <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-[#CBD5E1]">
                   Link <span className="font-mono font-semibold text-[#34D399]">{maskedPhone}</span> in WhatsApp →{' '}
-                  <strong className="text-white">Linked Devices</strong>. Once connected, you will be signed in for 25 days and sent straight to <strong className="text-white">Settings → Change Password</strong>.
+                  <strong className="text-white">Linked Devices</strong>. Once connected, you will be signed in and sent straight to <strong className="text-white">Settings → Change Password</strong>.
                 </div>
 
                 <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-400/15 bg-[#0D121A] p-1">
@@ -637,11 +637,6 @@ export default function AuthView({ mode, onSwitchMode, onSuccess }: AuthViewProp
                     ? 'Create Free Account'
                     : 'Sign In'}
               </button>
-
-              <p className="flex items-center justify-center gap-1.5 text-xs text-[#94A3B8]">
-                <ShieldCheck className="h-3.5 w-3.5 text-[#34D399]" />
-                Stay signed in automatically on this browser for 25 days
-              </p>
             </form>
 
             <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-400/15 pt-4 text-sm text-[#94A3B8]">
@@ -679,7 +674,7 @@ export default function AuthView({ mode, onSwitchMode, onSuccess }: AuthViewProp
             Use any Kenyan or international mobile format such as{' '}
             <span className="font-mono text-[#E2E8F0]">0712345678</span>,{' '}
             <span className="font-mono text-[#E2E8F0]">254712345678</span>, or your registered email. Forgot your
-            password? Recover via your last connected WhatsApp number and stay logged in for 25 days.
+            password? Recover via your last connected WhatsApp number.
           </p>
         </div>
       </div>

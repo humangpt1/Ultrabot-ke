@@ -1180,7 +1180,7 @@ export default function CustomerDashboard({
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-      setPwNotice(res.message || 'Password updated! Your session stays active for 25 days.');
+      setPwNotice(res.message || 'Password updated successfully.');
       onPasswordUpdated?.();
     } catch (err) {
       setPwError(err instanceof Error ? err.message : 'Unable to update password right now.');
@@ -1383,7 +1383,7 @@ export default function CustomerDashboard({
             <p className="truncate font-mono font-medium text-white">
               {user.phone ? `+${user.phone}` : user.fullName}
             </p>
-            <p className="truncate text-[#34D399]">25-Day Active Session</p>
+            <p className="truncate text-[#34D399]">Active Session</p>
           </div>
           {onOpenAdmin && (
             <button
@@ -2899,7 +2899,7 @@ export default function CustomerDashboard({
                 <div className="rounded-2xl border border-[#10B981]/45 bg-[#10B981]/12 p-4 text-sm text-[#34D399]">
                   <p className="font-semibold text-white">WhatsApp recovery verified — set your new password</p>
                   <p className="mt-1 text-xs text-slate-200">
-                    You are signed in for 25 days. Create a new password below so you can sign in normally anytime.
+                    Recovery verified. Create a new password below so you can sign in normally anytime.
                   </p>
                 </div>
               )}
@@ -2918,7 +2918,7 @@ export default function CustomerDashboard({
                       <p className="text-xs text-slate-400">
                         {mustSetPassword
                           ? 'No old password required right now.'
-                          : 'Keep your workspace protected while staying signed in for 25 days.'}
+                          : 'Keep your workspace protected with a strong password.'}
                       </p>
                     </div>
                   </div>
@@ -3095,9 +3095,9 @@ export default function CustomerDashboard({
                     </p>
                   </div>
                   <div className="rounded-xl border border-white/10 bg-[#0D121A]/80 p-3.5">
-                    <p className="text-slate-400">Session Persistence</p>
-                    <p className="mt-1 font-mono font-semibold text-[#34D399]">25 Days Remembered</p>
-                    <p className="mt-0.5 text-slate-400">Auto-refreshed across reloads &amp; Android</p>
+                    <p className="text-slate-400">Account Security</p>
+                    <p className="mt-1 font-mono font-semibold text-[#34D399]">Encrypted Session</p>
+                    <p className="mt-0.5 text-slate-400">Protected access across web &amp; mobile</p>
                   </div>
                   <div className="rounded-xl border border-white/10 bg-[#0D121A]/80 p-3.5">
                     <p className="text-slate-400">Active Plan</p>

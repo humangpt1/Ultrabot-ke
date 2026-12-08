@@ -351,6 +351,7 @@ const DEFAULT_PLANS = [
 ];
 
 let neonDb: NeonHttpDatabase<typeof schema> | null = null;
+let neonDbUrl = '';
 let neonBootstrapped = false;
 let neonBootstrapPromise: Promise<void> | null = null;
 
@@ -358,10 +359,22 @@ function hasNeonUrl(): boolean {
   return Boolean(getDatabaseUrl());
 }
 
+function resetNeonConnection() {
+  neonDb = null;
+  neonDbUrl = '';
+  neonBootstrapped = false;
+  neonBootstrapPromise = null;
+}
+
 function getNeon() {
-  if (neonDb) return neonDb;
-  const sql = neon(getDatabaseUrl());
+  const url = getDatabaseUrl();
+  if (!url) {
+    throw new Error('NEON_DATABASE_URL is not configured');
+  }
+  if (neonDb && neonDbUrl === url) return neonDb;
+  const sql = neon(url);
   neonDb = drizzle(sql, { schema });
+  neonDbUrl = url;
   return neonDb;
 }
 
@@ -369,7 +382,11 @@ async function ensureNeonTablesAndSeed() {
   if (neonBootstrapped) return;
   if (neonBootstrapPromise) return neonBootstrapPromise;
   neonBootstrapPromise = (async () => {
-    const sql = neon(getDatabaseUrl());
+    const url = getDatabaseUrl();
+    if (!url) {
+      throw new Error('NEON_DATABASE_URL is not configured');
+    }
+    const sql = neon(url);
 
     // Fast readiness probe for Vercel cold starts (~1 query vs ~40 sequential DDL statements)
     try {
@@ -840,6 +857,9 @@ export const store = {
     if (hasNeonUrl()) {
       await ensureNeonTablesAndSeed();
     } else {
+      if (process.env.VERCEL === '1' || process.env.VERCEL === 'true') {
+        console.warn('[Ultimate Bot] NEON_DATABASE_URL is missing in Vercel environment variables; falling back to ephemeral local store.');
+      }
       readLocalDb();
     }
     await this.ensureAutoSecrets().catch((err) =>
@@ -4167,9 +4187,14 @@ export const store = {
 
   async healthPing(): Promise<boolean> {
     if (hasNeonUrl()) {
-      await ensureNeonTablesAndSeed();
-      await getNeon().execute(dSql`SELECT 1`);
-      return true;
+      try {
+        await ensureNeonTablesAndSeed();
+        await getNeon().execute(dSql`SELECT 1`);
+        return true;
+      } catch (err) {
+        resetNeonConnection();
+        throw err;
+      }
     }
     readLocalDb();
     return true;

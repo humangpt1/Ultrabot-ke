@@ -136,11 +136,13 @@ export async function createApp() {
   await store.init();
 
   // Automatically restore connected WhatsApp bots only when running standalone without a live external /worker
-  const engineOnBoot = await getWhatsAppEngineMode();
-  if (engineOnBoot.mode === 'built-in') {
-    import('./lib/whatsappEngine.js')
-      .then(({ embeddedWhatsAppEngine }) => embeddedWhatsAppEngine.restoreOnBoot())
-      .catch((err) => console.error('[Ultimate Bot] Engine boot warning:', err));
+  if (process.env.VERCEL !== '1' && process.env.VERCEL !== 'true') {
+    const engineOnBoot = await getWhatsAppEngineMode();
+    if (engineOnBoot.mode === 'built-in') {
+      import('./lib/whatsappEngine.js')
+        .then(({ embeddedWhatsAppEngine }) => embeddedWhatsAppEngine.restoreOnBoot())
+        .catch((err) => console.error('[Ultimate Bot] Engine boot warning:', err));
+    }
   }
 
   let lastPersistedPublicAppUrl = '';
@@ -190,7 +192,15 @@ export async function createApp() {
         geminiConfigured: isGeminiConfigured(),
       });
     } catch (err) {
-      res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Health error' });
+      const msg = (err instanceof Error ? err.message : 'Health error').replace(
+        /postgres(?:ql)?:\/\/[^\s'"]+/gi,
+        '[database-url]'
+      );
+      res.status(500).json({
+        ok: false,
+        dbMode: store.mode(),
+        error: msg,
+      });
     }
   });
 
@@ -821,7 +831,7 @@ export async function createApp() {
 
       res.json({
         ok: true,
-        message: 'Password updated! Your session remains active for 25 days.',
+        message: 'Password updated successfully.',
       });
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'Unable to update password' });

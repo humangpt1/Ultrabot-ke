@@ -276,7 +276,7 @@ export async function callWorker<T = Record<string, unknown>>(
 
   if (isRunningOnVercel()) {
     throw new Error(
-      'Start the persistent /worker process with your DATABASE_URL so WhatsApp can stay connected 24/7.'
+      'Set WHATSAPP_WORKER_URL or connect the persistent /worker service to your NEON_DATABASE_URL so WhatsApp can stay connected 24/7.'
     );
   }
 

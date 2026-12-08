@@ -14,13 +14,28 @@ import makeWASocket, {
 import { Boom } from '@hapi/boom';
 import pino from 'pino';
 import { store } from '../db/store.js';
-import { decryptSecret, encryptSecret } from './crypto.js';
+import { cleanEnv, decryptSecret, encryptSecret } from './crypto.js';
 import { executeBotPipeline, shouldPauseBotReply, type BotPersonalityConfig } from './botTools.js';
 import { normalizePersonalityStudio } from '../../shared/botTypes.js';
 
 const VALID_PINO_LEVELS = new Set(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']);
-const rawLogLevel = (process.env.LOG_LEVEL || 'silent').trim().toLowerCase();
-const resolvedLogLevel = VALID_PINO_LEVELS.has(rawLogLevel) ? rawLogLevel : 'silent';
+function resolvePinoLevel(raw: string): string {
+  const normalized = raw.trim().toLowerCase();
+  if (!normalized) return 'silent';
+  if (VALID_PINO_LEVELS.has(normalized)) return normalized;
+  const num = Number(normalized);
+  if (Number.isFinite(num)) {
+    if (num >= 60) return 'fatal';
+    if (num >= 50) return 'error';
+    if (num >= 40) return 'warn';
+    if (num >= 30) return 'info';
+    if (num >= 20) return 'debug';
+    if (num >= 10) return 'trace';
+    return 'silent';
+  }
+  return 'silent';
+}
+const resolvedLogLevel = resolvePinoLevel(cleanEnv('LOG_LEVEL') || 'silent');
 const logger = pino({ level: resolvedLogLevel });
 const FAST_RECONNECT_ATTEMPTS = 5;
 const WATCHDOG_INTERVAL_MS = 30_000;
