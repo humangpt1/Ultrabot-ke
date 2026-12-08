@@ -1,4 +1,3 @@
-import { extractText, getMeta, inspectPages } from 'unpdf';
 import { KnowledgeChunkRecord, KnowledgeDocRecord, store } from '../db/store.js';
 import { getGeminiClient } from './geminiHelper.js';
 
@@ -265,6 +264,7 @@ export async function extractStructuredKnowledge(input: {
   }
 
   if (docType === 'pdf') {
+    const { extractText, getMeta, inspectPages } = await import('unpdf');
     const uint8 = new Uint8Array(buffer);
     let totalPages = 1;
     let rawPageTexts: string[] = [];

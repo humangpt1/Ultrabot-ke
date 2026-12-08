@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { neon } from '@neondatabase/serverless';
+import { neon, neonConfig } from '@neondatabase/serverless';
 import { drizzle, NeonHttpDatabase } from 'drizzle-orm/neon-http';
 import { and, desc, eq, gt, ne, or, sql as dSql } from 'drizzle-orm';
 import * as schema from './schema.js';
@@ -349,6 +349,57 @@ const DEFAULT_PLANS = [
     active: true,
   },
 ];
+
+const NEON_RETRYABLE_STATUSES = new Set([429, 502, 503, 504]);
+const NEON_RETRY_DELAYS_MS = [250, 750];
+
+function isTransientFetchError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  const msg = `${err.name} ${err.message}`.toLowerCase();
+  return (
+    msg.includes('fetch failed') ||
+    msg.includes('econnreset') ||
+    msg.includes('etimedout') ||
+    msg.includes('eai_again') ||
+    msg.includes('socket hang up') ||
+    msg.includes('connect timeout') ||
+    msg.includes('network') ||
+    msg.includes('und_err_')
+  );
+}
+
+neonConfig.fetchFunction = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  const maxAttempts = NEON_RETRY_DELAYS_MS.length + 1;
+  let lastError: unknown;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const callerSignal = init?.signal ?? undefined;
+    const timeoutSignal = AbortSignal.timeout(20_000);
+    const combinedSignal =
+      callerSignal && typeof AbortSignal.any === 'function'
+        ? AbortSignal.any([callerSignal, timeoutSignal])
+        : callerSignal || timeoutSignal;
+
+    try {
+      const response = await globalThis.fetch(input, {
+        ...init,
+        signal: combinedSignal,
+      });
+      if (!NEON_RETRYABLE_STATUSES.has(response.status) || attempt === maxAttempts - 1) {
+        return response;
+      }
+      await response.body?.cancel().catch(() => {});
+    } catch (err) {
+      lastError = err;
+      if (callerSignal?.aborted || !isTransientFetchError(err) || attempt === maxAttempts - 1) {
+        throw err;
+      }
+    }
+
+    const delayMs = NEON_RETRY_DELAYS_MS[attempt] ?? 750;
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+  }
+  throw lastError instanceof Error ? lastError : new Error('Neon database request failed');
+};
 
 let neonDb: NeonHttpDatabase<typeof schema> | null = null;
 let neonDbUrl = '';
