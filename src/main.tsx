@@ -24,7 +24,7 @@ async function clearServiceWorkerCachesAndReload() {
 
 function renderBootFallback(detail?: string) {
   const rootEl = document.getElementById('root');
-  if (!rootEl || rootEl.childElementCount > 0) return;
+  if (!rootEl || rootEl.dataset.appMounted === '1') return;
 
   rootEl.textContent = '';
   const wrap = document.createElement('div');
@@ -73,17 +73,17 @@ if (typeof window !== 'undefined') {
 
   window.addEventListener('error', (event) => {
     const rootEl = document.getElementById('root');
-    if (rootEl && rootEl.childElementCount === 0) {
+    if (rootEl && rootEl.dataset.appMounted !== '1') {
       renderBootFallback(event.message || undefined);
     }
   });
 
   window.setTimeout(() => {
     const rootEl = document.getElementById('root');
-    if (rootEl && rootEl.childElementCount === 0) {
+    if (rootEl && rootEl.dataset.appMounted !== '1') {
       renderBootFallback('Startup took too long. Tap below to refresh with the latest files.');
     }
-  }, 3500);
+  }, 5000);
 }
 
 try {

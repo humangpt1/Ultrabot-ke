@@ -21,16 +21,27 @@
     <link
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
       rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
     />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
   </head>
   <body class="bg-[#080B10] text-[#F1F5F9] antialiased">
-    <div id="root"></div>
+    <div id="root">
+      <div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;background:#080B10;color:#F1F5F9;font-family:system-ui,-apple-system,sans-serif;text-align:center;">
+        <img src="/icon.svg" alt="Ultimate Bot" style="width:48px;height:48px;border-radius:12px;margin-bottom:16px;" />
+        <div style="font-size:15px;font-weight:600;letter-spacing:0.01em;">Ultimate Bot</div>
+        <div style="font-size:12px;color:#94A3B8;margin-top:6px;">Loading workspace...</div>
+      </div>
+    </div>
     <noscript>
-      <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#080B10;color:#F1F5F9;font-family:system-ui,sans-serif;text-align:center;">
-        <div>
-          <h1 style="font-size:18px;margin-bottom:8px;">JavaScript Required</h1>
-          <p style="font-size:14px;color:#94A3B8;">Please enable JavaScript to open Ultimate Bot.</p>
-        </div>
+      <div style="padding:16px;text-align:center;font-size:13px;color:#F87171;background:#080B10;">
+        JavaScript is required to run Ultimate Bot.
       </div>
     </noscript>
     <script type="module" src="/src/main.tsx"></script>

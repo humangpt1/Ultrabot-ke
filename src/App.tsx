@@ -6,6 +6,7 @@ import {
   AdminWorkspaceSkeleton,
   CustomerWorkspaceSkeleton,
 } from './components/LoadingSkeletons';
+import LandingView from './components/LandingView';
 import NeonBootLoader from './components/NeonBootLoader';
 import { OfflineIndicator } from './components/PWAInstallButton';
 
@@ -94,7 +95,6 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { hasError: bo
   }
 }
 
-const LandingView = lazyWithRetry(() => import('./components/LandingView'));
 const AuthView = lazyWithRetry(() => import('./components/AuthView'));
 const CustomerDashboard = lazyWithRetry(() => import('./components/CustomerDashboard'));
 const AdminDashboard = lazyWithRetry(() => import('./components/AdminDashboard'));
@@ -145,6 +145,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const rootEl = document.getElementById('root');
+    if (rootEl) rootEl.dataset.appMounted = '1';
     const onPopState = () => setView(initialViewFromPath());
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);

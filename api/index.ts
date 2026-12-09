@@ -10,11 +10,29 @@ function sanitizeStartupError(err: unknown): string {
 
 function restoreOriginalApiPath(req: Request) {
   if (!req.url || req.url === '/api/index' || req.url.startsWith('/api/index?')) {
-    const headerPath =
+    const rawHeader =
       (req.headers['x-vercel-original-url'] as string | undefined) ||
-      (req.headers['x-invoke-path'] as string | undefined);
-    if (headerPath && headerPath.startsWith('/api/') && !headerPath.startsWith('/api/index')) {
-      req.url = headerPath;
+      (req.headers['x-invoke-path'] as string | undefined) ||
+      (req.headers['x-rewrite-url'] as string | undefined) ||
+      (req.headers['x-forwarded-uri'] as string | undefined);
+    if (!rawHeader) return;
+
+    let resolvedPath = rawHeader;
+    if (/^https?:\/\//i.test(rawHeader)) {
+      try {
+        const parsed = new URL(rawHeader);
+        resolvedPath = `${parsed.pathname}${parsed.search}`;
+      } catch {
+        return;
+      }
+    }
+
+    if (resolvedPath.startsWith('/api/') && !resolvedPath.startsWith('/api/index')) {
+      const qIdx = req.url?.indexOf('?') ?? -1;
+      if (qIdx !== -1 && !resolvedPath.includes('?')) {
+        resolvedPath += req.url!.slice(qIdx);
+      }
+      req.url = resolvedPath;
     }
   }
 }
