@@ -95,6 +95,25 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { hasError: bo
   }
 }
 
+class QuietBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
+  constructor(props: { children: ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidCatch() {
+    // Keep floating helper failure silent
+  }
+
+  render() {
+    return this.state.hasError ? null : this.props.children;
+  }
+}
+
 const AuthView = lazyWithRetry(() => import('./components/AuthView'));
 const CustomerDashboard = lazyWithRetry(() => import('./components/CustomerDashboard'));
 const AdminDashboard = lazyWithRetry(() => import('./components/AdminDashboard'));
@@ -346,9 +365,11 @@ export default function App() {
     <AppErrorBoundary>
       <OfflineIndicator />
       <Suspense fallback={suspenseFallback}>{content}</Suspense>
-      <Suspense fallback={null}>
-        <HelperAiWidget contextHint={view} />
-      </Suspense>
+      <QuietBoundary>
+        <Suspense fallback={null}>
+          <HelperAiWidget contextHint={view} />
+        </Suspense>
+      </QuietBoundary>
     </AppErrorBoundary>
   );
 }

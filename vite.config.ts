@@ -51,8 +51,8 @@ export default defineConfig(() => {
           clientsClaim: true,
           cleanupOutdatedCaches: true,
           navigateFallback: null,
-          globPatterns: ['assets/*.{js,css}'],
-          globIgnores: ['**/index.html', '**/assets/aistudio/**', '**/src/**'],
+          globPatterns: ['icon.svg', 'apple-touch-icon.png', 'pwa-*.png', 'manifest.webmanifest'],
+          globIgnores: ['**/index.html', '**/assets/**', '**/src/**'],
           runtimeCaching: [
             {
               urlPattern: ({ request }) => request.mode === 'navigate',
