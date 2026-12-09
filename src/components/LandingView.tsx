@@ -257,9 +257,9 @@ export default function LandingView({ isAuthenticated, isAdmin, onNavigate }: La
         {/* Intro Hero */}
         <section className="grid gap-8 border-b border-slate-400/15 py-9 sm:py-14 lg:grid-cols-12 lg:items-stretch lg:gap-10">
           <motion.div
-            initial={{ opacity: 0, y: 12 }}
+            initial={{ opacity: 1, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+            transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
             className="flex flex-col justify-between space-y-5 sm:space-y-6 lg:col-span-7"
           >
             <div className="space-y-4">
@@ -297,9 +297,9 @@ export default function LandingView({ isAuthenticated, isAdmin, onNavigate }: La
 
           {/* Right Showcase Card */}
           <motion.div
-            initial={{ opacity: 0, y: 16 }}
+            initial={{ opacity: 1, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
+            transition={{ duration: 0.35, delay: 0.05, ease: [0.16, 1, 0.3, 1] }}
             className="neon-glow-card flex flex-col justify-between overflow-hidden rounded-2xl lg:col-span-5"
           >
             <div className="relative h-40 w-full overflow-hidden border-b border-slate-400/15 sm:h-44">

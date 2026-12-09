@@ -65,7 +65,23 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { hasError: bo
             </p>
             <button
               type="button"
-              onClick={() => window.location.reload()}
+              onClick={() => {
+                void (async () => {
+                  try {
+                    if ('serviceWorker' in navigator) {
+                      const regs = await navigator.serviceWorker.getRegistrations();
+                      await Promise.all(regs.map((r) => r.unregister()));
+                    }
+                    if ('caches' in window) {
+                      const names = await window.caches.keys();
+                      await Promise.all(names.map((n) => window.caches.delete(n)));
+                    }
+                  } catch {
+                    // ignore
+                  }
+                  window.location.reload();
+                })();
+              }}
               className="neon-glow-btn mt-5 inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-[#10B981] px-4 py-2.5 text-sm font-semibold text-[#04120B] hover:bg-[#34D399]"
             >
               Reload App
